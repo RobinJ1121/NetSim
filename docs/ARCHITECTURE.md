@@ -1,6 +1,6 @@
 # NetSim – Architektur (v0.2, freigegeben)
 
-> Projektname **NetSim** (Python-Paket `netsim`, Repo `RobinJ1121/Packet_Tracer`). Lizenz: MIT.
+> Projektname **NetSim** (Python-Paket `netsim`, Repo `RobinJ1121/NetSim`). Lizenz: MIT.
 > v0.2 (2026-12-01): Review eingearbeitet – ACL-Fast-Path, Determinismus-Regeln, Label-Propagation, Performance-Budget, MTU/Fragmente/Checksummen, SDK-Typing, Sandbox-Enforcement im eigenen Code, Phase 2 geteilt.
 
 ## 1. Leitprinzipien

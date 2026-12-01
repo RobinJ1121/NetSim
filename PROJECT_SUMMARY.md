@@ -23,8 +23,8 @@ Ein Netzwerk-Simulator im Stil von Packet Tracer als **Portfolio-Projekt** (Cybe
 | 12 | Plugin-Form | Python-Klasse, Lifecycle `setup → on_packet → teardown`, Timer über Kontext, Discovery über Entry-Points und `plugins/`, Reload per `--watch` |
 | 13 | Import Packet Tracer/GNS3 | Nein |
 | 14 | PCAP | Später (Phase 3). Ist durch echte Frame-Bytes ein reiner Trace-Subscriber, keine Vorab-Architektur nötig |
-| 15 | Repo | `RobinJ1121/Packet_Tracer`, **öffentlich** (Branch-Protection im Free-Plan). `.gitignore`-Template **Python**, Lizenz **MIT** (RobinJ1121), Hash **SHA-1** |
-| 16 | Name | Projekt- und Paketname **NetSim** / `netsim`; Repo-Name bleibt `Packet_Tracer` |
+| 15 | Repo | `RobinJ1121/NetSim` (vorher `Packet_Tracer`), **öffentlich** (Branch-Protection im Free-Plan). `.gitignore`-Template **Python**, Lizenz **MIT** (RobinJ1121), Hash **SHA-1** |
+| 16 | Name | Projekt- und Paketname **NetSim** / `netsim`; Repo `RobinJ1121/NetSim` |
 | 17 | Architektur | v0.2 freigegeben (2026-12-01): ACL-Fast-Path vor CPU-Queue, Determinismus-Regeln, Label-Propagation, Performance-Budget, MTU/Fragmente/Checksummen, SDK-Typing, Sandbox-Enforcement (ruff TID251, pytest-socket), Phase 2 geteilt in 2a/2b |
 
 ### Begründungen der Repo-Entscheidungen

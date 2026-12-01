@@ -16,8 +16,8 @@ NetSim ist eine **geschlossene Simulation**. Alle Geräte, Links und Pakete exis
 
 ## Quickstart
 ```bash
-git clone https://github.com/RobinJ1121/Packet_Tracer.git
-cd Packet_Tracer
+git clone https://github.com/RobinJ1121/NetSim.git
+cd NetSim
 uv sync
 uv run netsim run scenarios/mvp_dos.yaml
 ```
