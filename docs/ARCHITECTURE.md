@@ -1,8 +1,9 @@
-# NetSim – Architektur (v0.3)
+# NetSim – Architektur (v0.4)
 
 > Projektname **NetSim** (Python-Paket `netsim`, Repo `RobinJ1121/NetSim`). Lizenz: MIT.
 > v0.2 (2026-12-01): Review eingearbeitet – ACL-Fast-Path, Determinismus-Regeln, Label-Propagation, Performance-Budget, MTU/Fragmente/Checksummen, SDK-Typing, Sandbox-Enforcement im eigenen Code, Phase 2 geteilt.
 > v0.3 (2026-12-01): Phase 2b (Web-UI mit Topologie-Editor) kommt vor 2a, JSON-Schema-Export in Phase 1 (ADR 0002).
+> v0.4 (2026-12-02): Festlegungen aus der Umsetzung von #4–#11 nachgetragen (§4.1, §4.2).
 
 ## 1. Leitprinzipien
 
@@ -120,9 +121,36 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
 
 ### 4.1 Envelope und Label-Propagation
 
-- Der Simulator transportiert `Envelope(frame: bytes, meta: FrameMeta)`. Geräte-Code bekommt über `Device.receive(iface: str, frame: bytes)` **nur** die Bytes; `FrameMeta` (Label, `trace_id`, Ursache) ist für Geräte nicht erreichbar.
+- Der Simulator transportiert `Envelope(frame: bytes, meta: FrameMeta)`. Geräte-Code bekommt über `Node.process(iface: str, frame: bytes)` **nur** die Bytes; `FrameMeta` (Label, `trace_id`, Ursache) ist für Geräte nicht erreichbar.
 - **Kausale Vererbung:** Während der Simulator ein Envelope an ein Gerät zustellt, gilt dessen Label als „aktuelle Ursache“. Jeder Frame, den das Gerät in diesem Handler sendet, erbt dieses Label und bekommt `cause = <trace_id>`. Das deckt Weiterleitung mit neuem L2-Header, ICMP-Antworten (Echo Reply, Unreachable, Time Exceeded), UDP-Echo-Antworten und ARP-Requests ab, die ein wartendes Paket auslöst.
 - Frames aus Timern erben das Label ihres Eigentümers: Traffic-Generator `legit:<flow>`, Angriff `attack:<id>`. Spontane Geräte-Aktionen ohne Ursache (z. B. ARP-Refresh) bekommen `infra`.
+- **Umsetzung (`net.FrameContext`):** `Interface.send(frame)` nimmt kein Label; es holt `FrameMeta` beim Kontext. Jeder **Sendeversuch** bekommt eine neue `trace_id`, auch ein verworfener. `delivering(meta)` setzt die Ursache während der Zustellung, `acting_as(label)` das Label für Timer-Aktionen.
+- **Aufgeschobene Frames:** `snapshot()` liefert ein undurchsichtiges `CauseToken`, `restore(token)` macht es wieder aktuell. Die CPU-Queue und ARP-Warteschlangen nutzen das, damit wartende Pakete ihr **eigenes** Label behalten (nicht das der ARP-Antwort).
+- **Events ohne aktuellen Frame:** `Node.drop()`/`trace()` außerhalb der Verarbeitung bekommen eine neue `trace_id` und das aktuelle Label (`acting_as` oder `infra`), z. B. `arp_timeout` für ein Paket des Traffic-Generators.
+
+### 4.2 Festlegungen aus der Umsetzung (Phase 1)
+
+**Zeit und Warteschlangen**
+- Sendeverzögerung `len·8/bw` ganzzahlig in ns, kaufmännisch gerundet. `frame_tx` beim Beginn der Übertragung (mit Frame-Bytes), `frame_rx` bei vollständiger Ankunft.
+- Queue-Kapazitäten zählen **wartende** Frames, nicht den, der gerade übertragen bzw. bearbeitet wird. Defaults: Egress-Queue 64, CPU-Queue 128.
+- CPU: `round(1e9 / cpu_pps)` ns pro Frame; `process()` läuft am **Ende** der Bearbeitung. Ohne `cpu_pps` (Switch) sofort.
+- Periodische Timer: siehe §2 (`k` ab 1, `until` inklusiv).
+
+**Pakete**
+- `ParseError` erbt bewusst **nicht** von `ValueError`; `ValueError` ist für Fehler beim *Bauen* von Paketen reserviert.
+- Ethernet II ohne FCS und ohne Auffüllen auf 60 Byte; 802.3-Längenfeld ⇒ `ParseError`, unbekannter EtherType bleibt erhalten.
+- Falsche Checksumme ist **kein** `ParseError`: `checksum_valid=False` ⇒ Gerät meldet `drop(bad_checksum)`. `checksum=None` beim Bauen = berechnen, fester Wert wird unverändert gesendet. UDP: empfangene 0 = keine Checksumme, berechnete 0 wird als `0xFFFF` gesendet.
+- `parse_frame()` parst Fragmente nur bis IPv4 (`l4=None`); ein fehlerhafter Layer verwirft den ganzen Frame.
+
+**Geräte und Stack**
+- MACs ohne Vorgabe: deterministisch aus dem Seed (SHA-256), Unicast, lokal verwaltet.
+- Switch: MAC-Aging 300 s, Flooding nur auf Ports mit Link, Ziel am Eingangsport ⇒ `drop(same_port)`.
+- ARP: Cache 60 s, Lernen nach RFC 826 (nur Nachrichten an uns oder bestehende Einträge, keine Probes), max. 3 wartende Pakete pro Ziel, 3 Requests im Abstand von 1 s, dann `drop(arp_timeout)` je Paket.
+- Host: Empfangsreihenfolge `parse_error` → `bad_checksum` → `not_for_me` (MAC) → ARP → `unsupported_ethertype` → `fragment_unsupported` → `not_for_me` (IP) → ICMP/UDP, sonst `proto_unsupported`. Geschlossener UDP-Port ⇒ ICMP Port Unreachable. Ephemere Ports deterministisch ab 49152.
+
+**Drop-Gründe bisher:** `mtu_exceeded`, `no_link`, `queue_full`, `cpu_queue_full`, `same_port`, `arp_queue_full`, `arp_timeout`, `no_route`, `bad_checksum`, `not_for_me`, `unsupported_ethertype`, `fragment_unsupported`, `proto_unsupported`. Ungültige Bytes erzeugen das eigene Event `parse_error` (mit `layer`, `offset`, `detail`).
+
+**Offen:** Geräte-Crash (`device_crash`, Knoten down für `restart_time`) ist noch nicht umgesetzt; das Abfangen von Exceptions würde Programmierfehler verstecken. Geplant zusammen mit dem Fuzzer (Phase 3).
 
 ## 5. Topologie-/Szenario-Format (Beispiel MVP)
 
