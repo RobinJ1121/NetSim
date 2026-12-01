@@ -4,7 +4,7 @@ from ipaddress import IPv4Address
 
 from hypothesis import strategies as st
 
-from netsim.packets import ARP, ICMP, ArpOp, Ethernet, IPv4, MacAddress
+from netsim.packets import ARP, ICMP, UDP, ArpOp, Ethernet, EtherType, IpProto, IPv4, MacAddress
 
 macs = st.binary(min_size=6, max_size=6).map(MacAddress)
 ipv4s = st.integers(min_value=0, max_value=2**32 - 1).map(IPv4Address)
@@ -35,3 +35,31 @@ icmps = st.builds(
     rest=st.integers(min_value=0, max_value=2**32 - 1),
     payload=st.binary(max_size=64),
 )
+udps = st.builds(
+    UDP,
+    sport=st.integers(min_value=0, max_value=0xFFFF),
+    dport=st.integers(min_value=0, max_value=0xFFFF),
+    payload=st.binary(max_size=64),
+)
+
+
+@st.composite
+def frames(draw: st.DrawFn) -> bytes:
+    """Valid Ethernet frames: ARP, IPv4 with ICMP, UDP or another protocol, or an unknown EtherType."""
+    src_mac, dst_mac = draw(macs), draw(macs)
+    kind = draw(st.sampled_from(["arp", "icmp", "udp", "other_ip", "other_eth"]))
+    if kind == "arp":
+        return Ethernet(dst_mac, src_mac, EtherType.ARP, draw(arps).pack()).pack()
+    if kind == "other_eth":
+        ethertype = draw(ethertypes.filter(lambda t: t not in (EtherType.ARP, EtherType.IPV4)))
+        return Ethernet(dst_mac, src_mac, ethertype, draw(st.binary(max_size=64))).pack()
+    src, dst = draw(ipv4s), draw(ipv4s)
+    if kind == "icmp":
+        proto, payload = int(IpProto.ICMP), draw(icmps).pack()
+    elif kind == "udp":
+        proto, payload = int(IpProto.UDP), draw(udps).pack(src, dst)
+    else:
+        proto = draw(st.integers(min_value=0, max_value=255).filter(lambda p: p not in (1, 17)))
+        payload = draw(st.binary(max_size=64))
+    ip = IPv4(src, dst, proto, payload, ttl=draw(st.integers(min_value=0, max_value=255)))
+    return Ethernet(dst_mac, src_mac, EtherType.IPV4, ip.pack()).pack()
