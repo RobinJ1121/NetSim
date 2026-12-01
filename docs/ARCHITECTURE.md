@@ -38,7 +38,8 @@
 
 **Determinismus-Regeln:**
 - Periodische Timer werden auf **absolute** Zeitpunkte gelegt: `t_k = start + round(k · interval · 1e9)`. Rundungsfehler summieren sich dadurch nicht auf (z. B. bei 3000 pps).
-- Abgeleitete Seeds (pro Angriff, pro Traffic-Flow, pro Gerät) entstehen aus `int.from_bytes(sha256(f"{seed}:{scope}:{name}").digest()[:8])`. Nie `hash()` (abhängig von `PYTHONHASHSEED`).
+  Der erste Tick ist `k = 1` (eine Periode nach `start`), `until` ist inklusiv: 3000 pps über 1 s ergeben genau 3000 Ticks. Der nächste Tick wird erst nach dem Callback eingeplant. `Simulator.run(until)` führt Events genau bei `until` noch aus und stellt die Uhr danach auf `until`.
+- Abgeleitete Seeds (pro Angriff, pro Traffic-Flow, pro Gerät) entstehen aus `int.from_bytes(sha256(f"{seed}:{scope}:{name}").digest()[:8], "big")`. Nie `hash()` (abhängig von `PYTHONHASHSEED`).
 - Keine Iteration über `set`s oder unsortierte Strukturen, wenn die Reihenfolge Events beeinflusst; Gleichzeitigkeit wird über den Sequenzzähler der Event-Queue aufgelöst.
 - Trace-Hash: kanonisches JSON pro Event (`sort_keys=True`, `separators=(",", ":")`, Zeiten als `int` ns, keine Floats) → SHA-256. Ein `TraceHasher`-Subscriber berechnet ihn im Speicher; die JSONL-Datei ist dafür nicht nötig. Die CI vergleicht den Hash zwischen Python 3.12 und 3.13.
 
