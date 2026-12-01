@@ -42,6 +42,7 @@
 - Abgeleitete Seeds (pro Angriff, pro Traffic-Flow, pro Gerät) entstehen aus `int.from_bytes(sha256(f"{seed}:{scope}:{name}").digest()[:8], "big")`. Nie `hash()` (abhängig von `PYTHONHASHSEED`).
 - Keine Iteration über `set`s oder unsortierte Strukturen, wenn die Reihenfolge Events beeinflusst; Gleichzeitigkeit wird über den Sequenzzähler der Event-Queue aufgelöst.
 - Trace-Hash: kanonisches JSON pro Event (`sort_keys=True`, `separators=(",", ":")`, Zeiten als `int` ns, keine Floats) → SHA-256. Ein `TraceHasher`-Subscriber berechnet ihn im Speicher; die JSONL-Datei ist dafür nicht nötig. Die CI vergleicht den Hash zwischen Python 3.12 und 3.13.
+  Festlegungen (#5): Felder mit `None` und leere `data` fehlen im JSON, Frame-Bytes stehen als Hex-String in `frame`, Floats werden abgelehnt. Der Hash läuft über `Zeile + "\n"` je Event und entspricht damit SHA-256 der JSONL-Datei ohne ihre Kopfzeile `{"format":"netsim-trace","version":1}`. Subscriber dürfen selbst keine Events senden.
 
 ## 3. Modulübersicht
 

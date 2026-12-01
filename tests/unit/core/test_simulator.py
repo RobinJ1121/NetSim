@@ -190,26 +190,3 @@ def test_timer_has_no_drift_at_3000_pps() -> None:
     assert ticks[-1] == 1_000_000_000
     # Adding the rounded period (333_333 ns) up would end 1 µs early.
     assert 3000 * round(interval * NS_PER_SECOND) == 999_999_000
-
-
-def _random_workload(seed: int) -> list[tuple[int, str, float]]:
-    """Stand-in determinism check until TraceHasher (#5) provides the trace hash."""
-    sim = Simulator(seed=seed)
-    rng = sim.rng_for("test", "workload")
-    log: list[tuple[int, str, float]] = []
-
-    def spawn(name: str) -> None:
-        log.append((sim.now, name, sim.rng.random()))
-        if len(log) < 200:
-            sim.after(rng.randrange(0, 1_000), lambda: spawn(f"{name}+"))
-
-    for i in range(5):
-        sim.at(rng.randrange(0, 100), partial(spawn, f"r{i}"))
-    sim.every(1 / 3000, lambda: log.append((sim.now, "tick", rng.random())), until_ns=50_000)
-    sim.run(until_ns=1_000_000)
-    return log
-
-
-def test_same_seed_gives_identical_event_log() -> None:
-    assert _random_workload(42) == _random_workload(42)
-    assert _random_workload(42) != _random_workload(43)
