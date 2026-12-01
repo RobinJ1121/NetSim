@@ -60,7 +60,9 @@ Ein Netzwerk-Simulator im Stil von Packet Tracer als **Portfolio-Projekt** (Cybe
 - [ ] Cloud-Environment auf Netzwerkzugriff **Limited** stellen (für uv/pip)
 - [ ] Branch-Protection auf `main` (PR Pflicht; grüne CI ab Phase 0)
 - [x] Architektur v0.2 freigegeben; Projektname NetSim
-- [ ] Phase 0 als erster PR: `pyproject.toml`, CI, Skelett, Issue-Liste für Phase 1
+- [x] Phase 0: `pyproject.toml`, CI, Skelett, pre-commit, Issue-Liste für Phase 1 (`docs/roadmap/phase1-issues.md`)
+- [ ] Branch-Protection um den CI-Check ergänzen (nach dem ersten CI-Lauf auf `main`)
+- [ ] Phase-1-Issues auf GitHub anlegen
 
 ## Dateien in diesem Paket
 | Datei | Zweck |

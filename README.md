@@ -2,7 +2,7 @@
 
 > Packet-Tracer-artiger Netzwerk-Simulator mit integriertem Angriffs-SDK – zum Lernen von Netzwerksicherheit, Red-/Blue-Team-Mechaniken und Firewall-Design.
 
-<!-- Badges (ab Phase 0): CI · Coverage · License -->
+[![CI](https://github.com/RobinJ1121/NetSim/actions/workflows/ci.yml/badge.svg)](https://github.com/RobinJ1121/NetSim/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ## ⚠️ Scope
 NetSim ist eine **geschlossene Simulation**. Alle Geräte, Links und Pakete existieren nur im Modell; es gibt keine reale Netzwerk-I/O. Angriffe wirken ausschließlich auf das selbst definierte, simulierte Netz.
@@ -32,7 +32,7 @@ Siehe [`docs/sdk.md`](docs/sdk.md) (folgt mit Phase 1).
 Siehe [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Roadmap
-- [ ] Phase 0 – Setup, CI
+- [x] Phase 0 – Setup, CI
 - [ ] Phase 1 – MVP: Engine, L2–L4 (UDP), Firewall, UDP-Flood, Report, CLI
 - [ ] Phase 2a – TCP, SYN-Flood, DDoS (100 Bots), HTML-Report
 - [ ] Phase 2b – Web-UI, IDS-Platzhalter
