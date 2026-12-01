@@ -26,6 +26,11 @@ class FrameContext:
         self._cause: FrameMeta | None = None
         self._actor: str | None = None
 
+    @property
+    def current_cause(self) -> FrameMeta | None:
+        """Metadata of the frame currently being delivered, if any (simulator side only)."""
+        return self._cause
+
     def new_meta(self) -> FrameMeta:
         """Metadata for a frame that is being sent now."""
         trace_id = self._next_trace_id
@@ -55,7 +60,7 @@ class FrameContext:
             self._cause, self._actor = saved
 
     def emit(
-        self, kind: TraceKind, node: str, meta: FrameMeta, frame: bytes | None = None, **data: TraceValue
+        self, kind: TraceKind, node: str, meta: FrameMeta, *, frame: bytes | None = None, **data: TraceValue
     ) -> None:
         """Emit a trace event for the frame described by ``meta``."""
         self.sim.bus.emit(
