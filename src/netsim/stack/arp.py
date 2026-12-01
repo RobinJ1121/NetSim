@@ -3,11 +3,14 @@
 from dataclasses import dataclass, field
 from functools import partial
 from ipaddress import IPv4Address
+from typing import TYPE_CHECKING
 
 from netsim.core import NS_PER_SECOND, TimerHandle
-from netsim.devices.node import Node
 from netsim.net import CauseToken, Interface
 from netsim.packets import ARP, BROADCAST, ArpOp, Ethernet, EtherType, MacAddress
+
+if TYPE_CHECKING:  # runtime import would be circular: devices.host uses this module
+    from netsim.devices.node import Node
 
 ARP_CACHE_TTL_NS = 60 * NS_PER_SECOND
 ARP_RETRY_NS = NS_PER_SECOND
@@ -31,7 +34,7 @@ class Arp:
 
     def __init__(
         self,
-        node: Node,
+        node: "Node",
         *,
         cache_ttl_ns: int = ARP_CACHE_TTL_NS,
         retry_ns: int = ARP_RETRY_NS,
