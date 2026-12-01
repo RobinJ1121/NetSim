@@ -79,10 +79,12 @@ class Node:
         raise NotImplementedError
 
     def trace(self, kind: TraceKind, **details: TraceValue) -> None:
-        """Emit an event about the frame being processed; the label is added by the simulator side."""
-        meta = self.ctx.current_cause
-        if meta is None:
-            raise RuntimeError(f"{self.name}: no frame is being processed")
+        """Emit an event about the frame being processed; the label is added by the simulator side.
+
+        Outside frame processing (e.g. a packet from a timer that never became a frame), the event
+        gets a fresh trace id and the current label (``acting_as`` or ``infra``).
+        """
+        meta = self.ctx.current_cause or self.ctx.new_meta()
         self.ctx.emit(kind, self.name, meta, frame=None, **details)
 
     def drop(self, reason: str, **details: TraceValue) -> None:
