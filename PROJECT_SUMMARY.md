@@ -11,7 +11,7 @@ Ein Netzwerk-Simulator im Stil von Packet Tracer als **Portfolio-Projekt** (Cybe
 |---|---|---|
 | 1 | Kenntnisstand | OOP bekannt; fortgeschrittene Python-Features dürfen genutzt werden und sollen kurz erklärt werden |
 | 2 | Stack | Python 3.12+ (Engine + SDK), uv, ruff, mypy --strict, pytest, hypothesis, pydantic v2, Typer + Rich |
-| 3 | GUI | CLI-first; Web-UI ab Phase 2b (FastAPI + Svelte + Cytoscape.js, Replay des Event-Logs) |
+| 3 | GUI | CLI-first; Web-UI mit Drag'n'Drop-Topologie-Editor ab Phase 2b, direkt nach dem MVP (FastAPI + Svelte + Cytoscape.js, Szenario-YAML als einzige Wahrheit, Replay des Event-Logs); siehe ADR 0002 |
 | 4 | Umfang | Portfolio-Projekt, ≥10 h/Woche, kein festes Enddatum |
 | 5 | Layer | L2 Ethernet/ARP/MAC-Learning · L3 IPv4/statisches Routing/ICMP · L4 UDP, TCP mit SYN-Backlog ab Phase 2a · L7 abstrakte Services |
 | 6 | Pakete | Hybrid: strukturierte Header ↔ echte Bytes; Geräte parsen selbst (Fuzzing trifft echte Parser) |
@@ -43,12 +43,14 @@ Ein Netzwerk-Simulator im Stil von Packet Tracer als **Portfolio-Projekt** (Cybe
 - **Import-Guard:** Plugins mit `socket`, `scapy`, `subprocess`, `requests` usw. werden nicht geladen. Das schützt vor Versehen, ist aber keine Security-Grenze.
 
 ## Phasenplan
+Reihenfolge: 2b vor 2a (ADR 0002).
+
 | Phase | Inhalt | Abnahme |
 |---|---|---|
 | 0 | Repo-Tooling, CI, CLAUDE.md, Skelett | CI grün |
 | 1 – MVP | Engine, Eth/ARP/IPv4/ICMP/UDP, Host/Switch/Router/Firewall, ACL, Loader, Traffic, SDK v0, `udp_flood`, Report, CLI | Flood senkt die Verfügbarkeit, eine `deny`-Regel stellt sie wieder her; Trace deterministisch |
+| 2b | Web-UI mit Topologie-Editor, Replay, IDS-Platzhalter | Szenario im Editor bauen, starten, Replay |
 | 2a | TCP + SYN-Flood, DDoS (100 Bots), HTML-Report | DDoS < 30 s Laufzeit |
-| 2b | Web-UI, IDS-Platzhalter | UI-Replay |
 | 3 | Stateful FW, `fw_probe` + ACL-Analyse, Fuzzer, IPv4-Fragmente, PCAP-Export | Fuzzer findet eingebauten Parser-Bug |
 | 4 | IDS, NAT, VLAN, ARP-Spoofing, MAC-Flooding, IPv6 | Report mit „erkannt“-Spalte |
 
@@ -62,6 +64,7 @@ Ein Netzwerk-Simulator im Stil von Packet Tracer als **Portfolio-Projekt** (Cybe
 - [x] Architektur v0.2 freigegeben; Projektname NetSim
 - [x] Phase 0: `pyproject.toml`, CI, Skelett, pre-commit, Issue-Liste für Phase 1 (`docs/roadmap/phase1-issues.md`)
 - [ ] Branch-Protection um den CI-Check ergänzen (nach dem ersten CI-Lauf auf `main`)
+- [x] UI-Zeitpunkt entschieden: Phase 2b (Web-UI + Editor) vor 2a (ADR 0002)
 - [ ] Phase-1-Issues auf GitHub anlegen
 
 ## Dateien in diesem Paket

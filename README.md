@@ -34,8 +34,8 @@ Siehe [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ## Roadmap
 - [x] Phase 0 – Setup, CI
 - [ ] Phase 1 – MVP: Engine, L2–L4 (UDP), Firewall, UDP-Flood, Report, CLI
+- [ ] Phase 2b – Web-UI mit Drag'n'Drop-Topologie-Editor, Replay, IDS-Platzhalter
 - [ ] Phase 2a – TCP, SYN-Flood, DDoS (100 Bots), HTML-Report
-- [ ] Phase 2b – Web-UI, IDS-Platzhalter
 - [ ] Phase 3 – Stateful Firewall, Firewall-Probing, Fuzzer, IPv4-Fragmente, PCAP-Export
 - [ ] Phase 4 – IDS, NAT, VLAN, L2-Angriffe, IPv6
 

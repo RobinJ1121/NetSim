@@ -16,7 +16,7 @@ Reihenfolge = Abhängigkeiten. Jedes Issue ≤ ~400 Zeilen Diff, mit Prüfbefehl
 | 10 | `feat(firewall)`: Rule-Modell & StatelessAcl | First-Match, Ranges, Default deny, Hit-Counter, `RuleEngine`-Protokoll | Tabellengetriebene ACL-Tests |
 | 11 | `feat(devices)`: Firewall-Gerät | ACL-Fast-Path vor CPU-Queue, `in/out` pro Interface | Deny-Regel entlastet CPU-Queue |
 | 12 | `feat(services)`: Service-Basis & `udp_echo` | Port → Handler | Echo-Roundtrip-Test |
-| 13 | `feat(topology)`: Szenario-Schema & Loader | pydantic-Schema, Einheiten (`20s`, `100Mbps`), Validierung | `netsim validate` auf §5-Szenario |
+| 13 | `feat(topology)`: Szenario-Schema & Loader | pydantic-Schema, Einheiten (`20s`, `100Mbps`), Validierung, JSON-Schema-Export (`netsim schema`) für die UI in Phase 2b | `netsim validate` auf §5-Szenario; exportiertes Schema validiert das §5-Szenario |
 | 14 | `feat(traffic)`: Legit-Traffic-Generator | Rate, Antwortmessung, Verfügbarkeit | Verfügbarkeit ≈100 % ohne Angriff |
 | 15 | `feat(sdk)`: Attack-Basis, Context, Loader, Import-Guard | `params_model` aus Generic, `RealisticView`, AST-Guard | Guard lehnt `import socket` ab |
 | 16 | `feat(attacks)`: `udp_flood` | Builtin-Plugin | Flood senkt Verfügbarkeit im §5-Szenario |
