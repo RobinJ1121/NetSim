@@ -1,0 +1,405 @@
+# NetSim – Architektur (v0.2, freigegeben)
+
+> Projektname **NetSim** (Python-Paket `netsim`, Repo `RobinJ1121/NetSim`). Lizenz: MIT.
+> v0.2 (2026-12-01): Review eingearbeitet – ACL-Fast-Path, Determinismus-Regeln, Label-Propagation, Performance-Budget, MTU/Fragmente/Checksummen, SDK-Typing, Sandbox-Enforcement im eigenen Code, Phase 2 geteilt.
+
+## 1. Leitprinzipien
+
+| Prinzip | Konsequenz |
+|---|---|
+| **Geschlossene Sandbox** | Keine Sockets, keine reale Netzwerk-I/O. Plugins werden beim Laden auf verbotene Imports geprüft (§7.4). |
+| **Deterministisch** | Discrete-Event-Simulation mit Seed. Gleicher Seed + gleiche Szenario-Datei ⇒ identischer Trace (Hash-Test in CI). |
+| **Bytes auf dem Draht** | Geräte erhalten **nur Bytes** und parsen selbst. Fuzzing trifft echten Parser-Code. |
+| **Ground Truth getrennt** | Jeder Frame trägt Metadaten (`label = attack:<id> \| legit:<flow> \| infra`), die **nur** der Auswertung sichtbar sind, nie den Geräten. Technisch erzwungen: Labels liegen im `Envelope` des Simulators, Geräte erhalten nur `bytes` (§4.1). Dadurch werden Firewall- und IDS-Bewertung ehrlich (keine „Schummel-Labels“). |
+| **Beobachtung ≠ Logik** | Simulationslogik emittiert `TraceEvent`s auf einen Event-Bus; Metrics, Logger, Web-Replay und PCAP sind reine Subscriber. |
+
+## 2. Simulationsumfang
+
+| Layer | Phase 1 (MVP) | Später |
+|---|---|---|
+| L2 | Ethernet II, MAC-Learning-Switch, ARP | VLAN (802.1Q), MAC-Flooding/ARP-Spoofing als Angriffe |
+| L3 | IPv4, statisches Routing (Longest Prefix Match), TTL, ICMP Echo/Unreachable/Time-Exceeded | NAT, IPv6, OSPF-light |
+| L4 | UDP | TCP-Zustandsmaschine mit SYN-Backlog (Phase 2a) |
+| L7 | Abstrakte Services: `udp_echo` | HTTP-artiger Request/Response-Service mit eigenem Parser (Fuzz-Ziel) |
+
+**Ressourcenmodell (Grundlage für DoS):**
+- **Link:** Bandbreite (bps) + Latenz; Sendeverzögerung = `len·8/bw`; Egress-Queue (Drop-Tail, N Pakete). Damit ist Link-Sättigung möglich.
+- **Knoten-CPU:** Ingress-Verarbeitungsqueue mit Servicerate `cpu_pps` und Kapazität. Überlauf → Drop `cpu_queue_full`. Das modelliert Ressourcenerschöpfung.
+- **ACL-Fast-Path:** Firewalls prüfen die Ingress-ACL **vor** der CPU-Queue (Header-Parsing + Regelvergleich gelten als Hardware-Pfad ohne `cpu_pps`-Kosten). Verworfene Pakete belasten die CPU nicht; so schützt eine `deny`-Regel die Firewall selbst und alles dahinter.
+- **TCP (Phase 2a):** begrenzter SYN-Backlog + Connection-Table.
+
+**MTU, Fragmente, Checksummen:**
+- MTU pro Interface, Default 1500 Byte. Frames über MTU + 14 Byte Ethernet-Header werden beim Senden verworfen (`drop(mtu_exceeded)`), auch bei `send_raw`.
+- IPv4-Fragmente (MF gesetzt oder Offset ≠ 0) werden bis Phase 3 von allen Geräten verworfen (`drop(fragment_unsupported)`). Fragmentierung, Reassembly und Fragment-basierte Firewall-Evasion kommen mit Phase 3.
+- Geräte prüfen IPv4-, ICMP- und UDP-Checksummen (UDP-Checksumme 0 = keine) und verwerfen falsche (`drop(bad_checksum)`). Für den Fuzzer gibt es `packets.fix_checksums(frame) -> bytes`, damit Mutationen hinter die Checksummenprüfung gelangen.
+
+**Zeit:** interne Sim-Zeit als `int` Nanosekunden (keine Float-Drift). Die SDK-API nimmt Sekunden (`float`) und konvertiert einmalig per `round(s * 1e9)`.
+
+**Determinismus-Regeln:**
+- Periodische Timer werden auf **absolute** Zeitpunkte gelegt: `t_k = start + round(k · interval · 1e9)`. Rundungsfehler summieren sich dadurch nicht auf (z. B. bei 3000 pps).
+- Abgeleitete Seeds (pro Angriff, pro Traffic-Flow, pro Gerät) entstehen aus `int.from_bytes(sha256(f"{seed}:{scope}:{name}").digest()[:8])`. Nie `hash()` (abhängig von `PYTHONHASHSEED`).
+- Keine Iteration über `set`s oder unsortierte Strukturen, wenn die Reihenfolge Events beeinflusst; Gleichzeitigkeit wird über den Sequenzzähler der Event-Queue aufgelöst.
+- Trace-Hash: kanonisches JSON pro Event (`sort_keys=True`, `separators=(",", ":")`, Zeiten als `int` ns, keine Floats) → SHA-256. Ein `TraceHasher`-Subscriber berechnet ihn im Speicher; die JSONL-Datei ist dafür nicht nötig. Die CI vergleicht den Hash zwischen Python 3.12 und 3.13.
+
+## 3. Modulübersicht
+
+```mermaid
+flowchart LR
+  subgraph Input
+    TOPO[Szenario-YAML<br/>Topologie + Traffic + Angriffe]
+    PLUG[Angriffs-Plugins<br/>builtin + eigene]
+  end
+  TOPO --> LOADER[topology.loader<br/>pydantic-Validierung]
+  LOADER --> NET[Network<br/>Devices, Links]
+  PLUG --> SDKL[sdk.loader + guard]
+  SDKL --> RUNNER[AttackRunner]
+  NET <--> CORE[core.Simulator<br/>Event-Queue, Clock, RNG]
+  RUNNER <--> CORE
+  TRAFFIC[traffic.Generator<br/>legitimer Traffic] <--> CORE
+  CORE -- TraceEvents --> BUS[core.EventBus]
+  BUS --> MET[analysis.Metrics]
+  BUS --> LOG[JSONL-Trace]
+  BUS -.Phase 2b.-> WEB[api + Web-Replay]
+  BUS -.Phase 3.-> PCAP[PCAP-Writer]
+  MET --> REP[analysis.Report<br/>JSON + Markdown/HTML]
+```
+
+| Paket | Verantwortung |
+|---|---|
+| `core` | `Simulator` (heapq-Event-Queue, Tie-Break über Sequenzzähler), `EventBus`, `TraceEvent`-Typen, abgeleitete Seeds |
+| `packets` | Header-Dataclasses (`Ethernet`, `ARP`, `IPv4`, `ICMP`, `UDP`, später `TCP`) mit `pack() -> bytes` / `unpack(bytes)`, Checksummen. Ungültige Eingaben erzeugen **ausschließlich** `ParseError(layer, offset, reason)`. |
+| `net` | `Interface` (MAC, IP/Prefix, Egress-Queue), `Link` (Full-Duplex, bw, Latenz) |
+| `devices` | `Node`-Basis (CPU-Queue, Interfaces), `Host`, `Switch`, `Router`, `Firewall`, `IDS` (Phase 2b: nur visuell, `NullSensor`) |
+| `stack` | ARP-Cache + Pending-Queue, IPv4-Forwarding/Delivery, ICMP, UDP-Sockets, später TCP |
+| `services` | `Service`-Basis (Port → Handler), `udp_echo` |
+| `firewall` | `Rule`-Modell, `RuleEngine`-Protokoll, `StatelessAcl` (First-Match, Implicit Deny), Hit-Counter |
+| `traffic` | Legitime Flows (Rate, Ziel, Port) inkl. Antwortmessung, Basis für „Verfügbarkeit“ |
+| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen) |
+| `sdk` | `Attack`-Basisklasse, `AttackContext`, `NetworkView`, Plugin-Loader, Import-Guard |
+| `attacks` | Builtins: `udp_flood` (P1), `syn_flood`, `ddos` (P2a), `fw_probe`, `fuzzer` (P3) |
+| `analysis` | Metrik-Aggregation, Report-Builder |
+| `cli` | `netsim run`, `netsim validate`, `netsim attacks list` (Typer + Rich) |
+| `api`, `web/` | Phase 2b: FastAPI + Svelte + Cytoscape.js |
+
+## 4. Paket-Lebenszyklus
+
+```mermaid
+sequenceDiagram
+  participant A as Sender (Host/Attack)
+  participant IF as Egress-Interface
+  participant L as Link
+  participant D as Empfänger-Device
+  A->>IF: Frame (bytes + meta)
+  alt Egress-Queue voll
+    IF-->>A: TraceEvent drop(queue_full)
+  else
+    IF->>L: tx nach Sendeverzögerung
+    L->>D: rx nach Latenz (nur bytes, Envelope bleibt beim Simulator)
+    D->>D: parse(bytes) + Checksummen
+    alt ParseError
+      D-->>D: drop(parse_error) + TraceEvent
+    else Unerwartete Exception
+      D-->>D: device_crash, Knoten down für restart_time (Fuzzing-Finding)
+    else Firewall: ACL in = deny (Fast-Path, vor CPU)
+      D-->>D: drop(acl_deny) + acl_hit
+    else CPU-Queue voll
+      D-->>D: drop(cpu_queue_full)
+    else ok
+      D->>D: Routing/Switching → ACL out → Egress | lokale Zustellung
+    end
+  end
+```
+
+Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
+
+Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur durch Link-Bandbreite und Egress-Queues begrenzt. Router, Firewalls und Hosts haben eine CPU-Queue; Default-`cpu_pps` pro Gerätetyp: Host 2 000, Router 50 000, Firewall 50 000 (im Szenario überschreibbar).
+
+### 4.1 Envelope und Label-Propagation
+
+- Der Simulator transportiert `Envelope(frame: bytes, meta: FrameMeta)`. Geräte-Code bekommt über `Device.receive(iface: str, frame: bytes)` **nur** die Bytes; `FrameMeta` (Label, `trace_id`, Ursache) ist für Geräte nicht erreichbar.
+- **Kausale Vererbung:** Während der Simulator ein Envelope an ein Gerät zustellt, gilt dessen Label als „aktuelle Ursache“. Jeder Frame, den das Gerät in diesem Handler sendet, erbt dieses Label und bekommt `cause = <trace_id>`. Das deckt Weiterleitung mit neuem L2-Header, ICMP-Antworten (Echo Reply, Unreachable, Time Exceeded), UDP-Echo-Antworten und ARP-Requests ab, die ein wartendes Paket auslöst.
+- Frames aus Timern erben das Label ihres Eigentümers: Traffic-Generator `legit:<flow>`, Angriff `attack:<id>`. Spontane Geräte-Aktionen ohne Ursache (z. B. ARP-Refresh) bekommen `infra`.
+
+## 5. Topologie-/Szenario-Format (Beispiel MVP)
+
+```yaml
+name: mvp-dos
+seed: 42
+duration: 20s
+
+nodes:
+  attacker: {type: host, ifaces: {eth0: 10.0.1.66/24}, gateway: 10.0.1.1}
+  client:   {type: host, ifaces: {eth0: 10.0.1.20/24}, gateway: 10.0.1.1}
+  sw1:      {type: switch, ports: 4}
+  fw1:
+    type: firewall
+    ifaces: {outside: 10.0.1.1/24, inside: 10.0.2.1/24}
+    acl:
+      outside.in:
+        - {id: 10,  action: deny,   src: 10.0.1.66/32, comment: "Angreifer blocken"}
+        - {id: 900, action: permit, proto: udp, dst: 10.0.2.10/32, dport: 7}
+        - {id: 901, action: permit, proto: icmp}
+      # Implicit deny am Ende
+  server:
+    type: host
+    ifaces: {eth0: 10.0.2.10/24}
+    gateway: 10.0.2.1
+    cpu_pps: 2000
+    services: [{kind: udp_echo, port: 7}]
+
+links:
+  - {a: attacker.eth0, b: sw1.p1, bandwidth: 100Mbps, latency: 1ms}
+  - {a: client.eth0,   b: sw1.p2, bandwidth: 100Mbps, latency: 1ms}
+  - {a: sw1.p3,        b: fw1.outside, bandwidth: 1Gbps, latency: 0.5ms}
+  - {a: fw1.inside,    b: server.eth0, bandwidth: 1Gbps, latency: 0.5ms}
+
+traffic:
+  - {id: web, from: client, to: 10.0.2.10, proto: udp, dport: 7, rate_pps: 50}
+
+attacks:
+  - plugin: udp_flood
+    controls: [attacker]
+    start: 5s
+    duration: 10s
+    params: {target: 10.0.2.10, dport: 7, rate_pps: 8000, payload_size: 512}
+```
+
+**MVP-Abnahmeszenario:** Ohne Regel 10 bricht die Verfügbarkeit von `web` während des Angriffs deutlich ein (CPU-Queue des Servers läuft über). Mit Regel 10 bleibt sie bei ≈100 %. Der Report zeigt die Hits von Regel 10.
+
+## 6. Firewall
+
+- **Regel:** `id, action (permit|deny), proto (any|icmp|udp|tcp), src/dst (CIDR), sport/dport (Port oder Range), icmp_type?, comment`.
+- **Bindung:** pro Interface und Richtung (`<iface>.in` / `<iface>.out`), wie Cisco-ACLs.
+- **Semantik:** First-Match; Default-Action konfigurierbar (Default: deny).
+- **Erweiterbar:** `RuleEngine`-Protokoll. Eigene Engines (z. B. Rate-Limit, Geo-Blocklist, später stateful) werden wie Angriffe als Plugin registriert (Entry-Point-Gruppe `netsim.firewall_engines`).
+
+```python
+class RuleEngine(Protocol):
+    def evaluate(self, pkt: ParsedPacket, iface: str, direction: Direction) -> Verdict: ...
+    # Verdict(action: Action, rule_id: str | None)
+```
+
+- **IDS (Phase 2b):** Knotentyp `ids` bzw. Tap an einem Link, im UI sichtbar und konfigurierbar. Technisch ist es zunächst ein `NullSensor` (`observe(pkt) -> []`). Das Interface steht, damit Phase 4 nur die Implementierung ergänzt.
+
+## 7. Angriffs-SDK (Plugin-Contract)
+
+### 7.1 Basisklasse
+
+```python
+class AttackMeta(BaseModel):
+    name: str
+    category: Literal["dos", "evasion", "fuzzing", "recon", "other"]
+    description: str
+    version: str = "0.1.0"
+
+
+class Attack[P: BaseModel](ABC):
+    meta: ClassVar[AttackMeta]
+    params_model: ClassVar[type[BaseModel]]  # automatisch aus P abgeleitet, nicht selbst setzen
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        # Attack[UdpFloodParams] → params_model = UdpFloodParams (typing.get_args auf __orig_bases__)
+        cls.params_model = _resolve_params_model(cls)
+
+    def __init__(self, params: P) -> None:
+        self.params = params
+
+    @abstractmethod
+    def setup(self, ctx: AttackContext) -> None:
+        """Einmalig bei Angriffsstart. Timer hier registrieren."""
+
+    def on_packet(self, ctx: AttackContext, node: str, pkt: ParsedPacket) -> None:
+        """Kopie jedes Frames, den ein kontrollierter Knoten empfängt (Antworten, Recon)."""
+
+    def teardown(self, ctx: AttackContext) -> None:
+        """Bei Angriffsende. Abschließende Findings melden."""
+```
+
+### 7.2 Kontext (einzige Schnittstelle zur Simulation)
+
+```python
+class AttackContext(Protocol):
+    now: float                          # Sim-Zeit in s, read-only
+    rng: random.Random                  # aus Szenario-Seed abgeleitet, pro Angriff isoliert
+    controlled_nodes: Sequence[str]     # 1 Knoten (DoS) bzw. N Bots (DDoS)
+    view: NetworkView                   # RealisticView (Default) | GodView
+
+    def every(self, interval: float, fn: Callable[[], None], *, until: float | None = None) -> TimerHandle: ...
+    def after(self, delay: float, fn: Callable[[], None]) -> TimerHandle: ...
+
+    # Stack-Ebene: ARP/Routing des Knotens werden genutzt
+    def send_ip(self, node: str, pkt: IPv4Packet) -> None: ...
+    def send_udp(self, node: str, dst: IPv4Address, dport: int, payload: bytes,
+                 *, sport: int | None = None, src: IPv4Address | None = None) -> None: ...  # src = Spoofing
+
+    # Roh-Ebene: beliebige Bytes auf ein Interface, umgeht den Stack (Fuzzing, malformte Header)
+    def send_raw(self, node: str, iface: str, frame: bytes) -> None: ...
+    def bind_udp(self, node: str, port: int) -> None: ...  # Port für on_packet reservieren
+
+    def finding(self, severity: Severity, title: str, detail: str = "") -> None: ...
+    def log(self, msg: str, **fields: object) -> None: ...
+```
+
+**Zusammenspiel mit dem Host-Stack:** Ein kontrollierter Knoten bleibt ein normaler Host. Sein Stack verarbeitet jeden Frame wie gewohnt (ARP, Echo Reply, ICMP Port Unreachable); `on_packet` bekommt zusätzlich eine geparste Kopie, wie ein Sniffer auf dem eigenen Interface. Will ein Angriff Antworten auf einem UDP-Port selbst behandeln, reserviert er ihn mit `ctx.bind_udp(node, port)`; der Stack sendet dafür dann kein Port Unreachable. Frames, die nicht parsebar sind, erreichen `on_packet` nicht.
+
+**Hilfstypen:**
+
+```python
+@dataclass(slots=True, frozen=True)
+class ParsedPacket:
+    raw: bytes
+    eth: Ethernet
+    arp: ARP | None = None
+    ip: IPv4 | None = None
+    l4: ICMP | UDP | None = None          # später TCP
+    payload: bytes = b""
+
+
+class Severity(StrEnum):
+    INFO = "info"; LOW = "low"; MEDIUM = "medium"; HIGH = "high"; CRITICAL = "critical"
+```
+
+`ParsedPacket` enthält kein Label. `RuleEngine.evaluate` und `IdsSensor.observe` bekommen denselben Typ.
+
+**Informationsmodell:**
+- `RealisticView` liefert nur die eigene Konfiguration der kontrollierten Knoten (IP, Gateway, ARP-Cache) und deren empfangenen Traffic. Recon ist Teil des Angriffs.
+- `GodView` liefert zusätzlich die komplette Topologie und ACLs. Sie muss im Szenario explizit aktiviert werden (`view: god`) und wird im Report markiert.
+
+### 7.3 Beispiel-Plugin
+
+```python
+class UdpFloodParams(BaseModel):
+    target: IPv4Address
+    dport: int = Field(7, ge=0, le=65535)
+    rate_pps: int = Field(5000, gt=0)
+    payload_size: int = Field(512, ge=0, le=1472)
+
+
+class UdpFlood(Attack[UdpFloodParams]):
+    meta = AttackMeta(name="udp_flood", category="dos", description="UDP-Flood von allen kontrollierten Knoten")
+
+    def setup(self, ctx: AttackContext) -> None:
+        payload = bytes(self.params.payload_size)
+        for node in ctx.controlled_nodes:
+            ctx.every(1 / self.params.rate_pps,
+                      lambda n=node: ctx.send_udp(n, self.params.target, self.params.dport, payload))
+```
+
+### 7.4 Discovery & Leitplanke
+
+- **Discovery:** Builtins + Entry-Point-Gruppe `netsim.attacks` + Ordner `plugins/` (ein Modul pro Angriff).
+- **Hot-Reload:** `netsim run --watch` lädt geänderte Plugins vor dem nächsten Lauf neu. Läufe sind kurz und deterministisch, ein Reload im laufenden Lauf ist daher unnötig.
+- **Import-Guard:** Der AST des Plugins wird vor dem Import geprüft. Bei `socket`, `scapy`, `subprocess`, `ctypes`, `requests`, `urllib`, `http.client`, `os.system` usw. wird das Laden mit Begründung verweigert.
+  - Ausdrücklich **keine Security-Grenze**, sondern ein Schutz vor Versehen: Plugins laufen im selben Python-Prozess.
+- **Enforcement im eigenen Code** (ab Phase 0):
+  - ruff `TID251` (banned-api) verbietet in `src/` und `plugins/` die Module `socket`, `ssl`, `subprocess`, `scapy`, `requests`, `httpx`, `urllib.request`, `http.client`, `ctypes` und `os.system`.
+  - `pytest-socket` mit `--disable-socket` in den pytest-Defaults: Jeder Test, der eine Netzwerkverbindung öffnet, schlägt fehl.
+
+## 8. Auswertung
+
+Die Metriken entstehen ausschließlich aus Trace-Events und Ground-Truth-Labels. Frames mit Label `infra` zählen weder als Angriff noch als legitimer Traffic.
+
+| Bereich | Metriken |
+|---|---|
+| **Angriff** | gesendet; gedroppt durch FW (pro Regel), Link-Queue oder CPU-Queue; zugestellt am Ziel |
+| **Legitimer Traffic** | Erfolgsrate und Latenz (p50/p95) **vor / während / nach** dem Angriff ⇒ Verfügbarkeitsverlust |
+| **Firewall** | Hits pro Regel, ungenutzte Regeln, **False Positives** (legit geblockt), **False Negatives** (Angriff durchgelassen), Blockquote |
+| **Ressourcen** | Peak-Auslastung von Queues und Links, Crash-Events |
+| **Findings** | aus Plugins (Severity, Titel, Detail) + automatisch (z. B. `device_crash`) |
+
+Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a), `trace.jsonl` (optional, für Replay/PCAP).
+
+**PCAP:** Da Frames echte Ethernet-Bytes mit Sim-Zeitstempel sind, ist ein PCAP-Writer (Linktype 1) ein reiner Trace-Subscriber mit ca. 50 Zeilen. Es ist keine Vorab-Architektur nötig, deshalb erst in Phase 3.
+
+## 9. Phasenplan
+
+| Phase | Inhalt | Abnahme |
+|---|---|---|
+| **0 – Setup** | Repo, Tooling, CI, CLAUDE.md, Skelett | CI grün auf leerem Paket |
+| **1 – MVP** | core, packets (Eth/ARP/IPv4/ICMP/UDP), net, Host/Switch/Router/Firewall, stateless ACL, Loader, Traffic-Generator, CPU-Modell, SDK v0 + Guard, `udp_flood`, Report JSON/MD, CLI | Szenario §5 läuft end-to-end; Regel 10 stellt Verfügbarkeit her; Trace-Hash deterministisch |
+| **2a – TCP & DDoS** | TCP + SYN-Backlog, `syn_flood`, `ddos` (100 Bots), HTML-Report | DDoS mit 100 Bots < 30 s Laufzeit |
+| **2b – Web-UI** | FastAPI + Web-UI (Topologie, Replay, ACL-Editor), IDS-Platzhalter (visuell) | UI-Replay eines Laufs |
+| **3 – Red-Team-Tiefe** | Stateful Firewall (Conntrack), `fw_probe` (Regel-Lücken systematisch testen) + statische ACL-Analyse (Shadowed/Redundant Rules), `fuzzer` (Mutationsstrategien über `send_raw`), IPv4-Fragmentierung/Reassembly, PCAP-Export | Fuzzer findet absichtlich eingebauten Parser-Bug in Demo-Service |
+| **4 – Blue-Team** | IDS (Schwellen + Signaturen), NAT, VLAN, ARP-Spoofing, MAC-Flooding, IPv6 | Report enthält „erkannt“-Spalte |
+
+## 10. Projekt-Setup
+
+### 10.1 Verzeichnisstruktur
+
+```
+netsim/
+├── pyproject.toml            # uv, ruff, mypy, pytest, Entry-Points
+├── README.md  LICENSE  CLAUDE.md
+├── .gitignore  .pre-commit-config.yaml
+├── .github/workflows/ci.yml
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── sdk.md                # Angriffe schreiben (Tutorial + API-Referenz)
+│   └── adr/                  # Architecture Decision Records, 1 Datei pro Entscheidung
+├── src/netsim/
+│   ├── core/  packets/  net/  devices/  stack/  services/
+│   ├── firewall/  traffic/  topology/  sdk/  attacks/  analysis/
+│   ├── api/                  # Phase 2b
+│   └── cli.py
+├── plugins/                  # eigene Angriffe/Engines
+├── scenarios/                # Szenario-YAMLs
+├── web/                      # Phase 2b (Svelte)
+└── tests/
+    ├── unit/                 # Parser, ACL-Semantik, Routing-LPM, Queues
+    ├── property/             # hypothesis: Roundtrips, „Bytes → nur ParseError“
+    └── integration/          # Szenarien end-to-end, Determinismus (Trace-Hash)
+```
+
+### 10.2 Tooling
+
+| Zweck | Tool |
+|---|---|
+| Paket-/Env-Management | **uv** |
+| Lint + Format | **ruff** (`ruff check`, `ruff format`, banned-api `TID251`) |
+| Typen | **mypy --strict** |
+| Tests | **pytest**, pytest-cov, **hypothesis**, pytest-socket |
+| Config/Validierung | pydantic v2, PyYAML |
+| CLI | Typer + Rich |
+| Hooks | pre-commit (ruff, mypy, Trailing Whitespace, Large-File-Check) |
+| CI | GitHub Actions: `lint → typecheck → test` auf Python 3.12 + 3.13, Coverage-Report |
+
+**Performance-Budget:**
+- Kein pydantic im Hot Path: Header, `ParsedPacket`, `Envelope` und `TraceEvent` sind `@dataclass(slots=True)`. pydantic nur beim Laden von Szenario und Parametern.
+- JSONL-Trace nur mit `--trace`; Metriken und Trace-Hash laufen als Subscriber im Speicher.
+- Ab Phase 1 misst ein Benchmark (`tests/perf`, Marker `slow`) Events pro Sekunde im MVP-Szenario. Zielgröße für Phase 2a: DDoS-Szenario mit 100 Bots < 30 s auf einem GitHub-Actions-Runner.
+
+**Teststrategie für die Engine:**
+- **Property-Tests:** `unpack(pack(h)) == h` für alle Header; beliebige Bytes führen **nur** zu `ParseError`. Das ist interner Fuzzing-Schutz für die Parser.
+- **Determinismus:** Szenario 2× mit gleichem Seed ⇒ identischer Trace-Hash (`TraceHasher`, kanonisches JSON, §2), gleich auf Python 3.12 und 3.13.
+- **Tabellengetriebene ACL-Tests:** First-Match, Ranges, Implicit Deny.
+- **Golden-Tests:** Ping über Router (ARP-Auflösung, TTL, ICMP-Reply); MAC-Learning.
+
+### 10.3 .gitignore (Kern)
+
+```
+__pycache__/  *.py[cod]  .venv/  dist/  build/  *.egg-info/
+.mypy_cache/  .ruff_cache/  .pytest_cache/  .coverage  htmlcov/
+runs/  *.pcap  *.pcapng
+web/node_modules/  web/dist/
+.env  .env.*  .claude/settings.local.json
+.DS_Store  .idea/  .vscode/
+```
+
+### 10.4 README-Gerüst
+
+1. Titel + Einzeiler + Badges (CI, Coverage, Lizenz)
+2. **Scope & Leitplanke:** ausschließlich simuliertes Netz, keine reale I/O
+3. Features (Simulation, SDK, Builtin-Angriffe, Reports) + Screenshot/GIF (ab P2b)
+4. Quickstart (`uv sync`, `uv run netsim run scenarios/mvp_dos.yaml`)
+5. Beispiel-Report (Auszug)
+6. Eigenen Angriff schreiben → `docs/sdk.md`
+7. Architektur → `docs/ARCHITECTURE.md`
+8. Roadmap (Phasen) · Contributing · Lizenz
+
+### 10.5 Branch-/Commit-Strategie
+
+- **GitHub Flow:** `main` ist geschützt (PR + grüne CI Pflicht, kein Force-Push); Feature-Branches `feat/<issue>-<slug>`, `fix/…`, `docs/…`. Claude-Cloud-Sessions arbeiten auf ihren vorgegebenen `claude/…`-Branches; das Schema gilt dann für PR-Titel und Commits.
+- **Conventional Commits** (`feat(packets): add IPv4 header parsing`), Squash-Merge pro PR.
+- **1 Issue = 1 Branch = 1 PR**, Ziel ≤ ~400 geänderte Zeilen.
+- Releases als Tags pro Phase (`v0.1.0` = MVP).

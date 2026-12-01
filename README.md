@@ -1,2 +1,46 @@
 # NetSim
-This is a Packet tracer like any other, howerver you're able to simulate attacks, you can configure Firewall rules and even create your own networkattacks
+
+> Packet-Tracer-artiger Netzwerk-Simulator mit integriertem Angriffs-SDK – zum Lernen von Netzwerksicherheit, Red-/Blue-Team-Mechaniken und Firewall-Design.
+
+<!-- Badges (ab Phase 0): CI · Coverage · License -->
+
+## ⚠️ Scope
+NetSim ist eine **geschlossene Simulation**. Alle Geräte, Links und Pakete existieren nur im Modell; es gibt keine reale Netzwerk-I/O. Angriffe wirken ausschließlich auf das selbst definierte, simulierte Netz.
+
+## Features
+- **Simulation:** Hosts, Switches, Router, Firewalls; Ethernet, ARP, IPv4, ICMP, UDP (TCP geplant); deterministisch per Seed
+- **Firewall:** ACLs pro Interface und Richtung, eigene Regel-Engines als Plugins
+- **Angriffs-SDK:** eigene Angriffe als Python-Plugins mit klarem Contract
+- **Builtin-Angreifer:** UDP-Flood (weitere geplant: SYN-Flood, DDoS, Firewall-Probing, Fuzzing)
+- **Reports:** Verfügbarkeit des legitimen Traffics, Firewall-Trefferquote, False Positives/Negatives, Findings
+
+## Quickstart
+```bash
+git clone https://github.com/RobinJ1121/NetSim.git
+cd NetSim
+uv sync
+uv run netsim run scenarios/mvp_dos.yaml
+```
+
+## Beispiel-Report
+_folgt mit Phase 1_
+
+## Eigenen Angriff schreiben
+Siehe [`docs/sdk.md`](docs/sdk.md) (folgt mit Phase 1).
+
+## Architektur
+Siehe [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Roadmap
+- [ ] Phase 0 – Setup, CI
+- [ ] Phase 1 – MVP: Engine, L2–L4 (UDP), Firewall, UDP-Flood, Report, CLI
+- [ ] Phase 2a – TCP, SYN-Flood, DDoS (100 Bots), HTML-Report
+- [ ] Phase 2b – Web-UI, IDS-Platzhalter
+- [ ] Phase 3 – Stateful Firewall, Firewall-Probing, Fuzzer, IPv4-Fragmente, PCAP-Export
+- [ ] Phase 4 – IDS, NAT, VLAN, L2-Angriffe, IPv6
+
+## Contributing
+Issues und PRs willkommen. Workflow und Konventionen: [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
+
+## Lizenz
+[MIT](LICENSE)
