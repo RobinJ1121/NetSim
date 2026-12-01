@@ -1,7 +1,8 @@
-# NetSim – Architektur (v0.2, freigegeben)
+# NetSim – Architektur (v0.3)
 
 > Projektname **NetSim** (Python-Paket `netsim`, Repo `RobinJ1121/NetSim`). Lizenz: MIT.
 > v0.2 (2026-12-01): Review eingearbeitet – ACL-Fast-Path, Determinismus-Regeln, Label-Propagation, Performance-Budget, MTU/Fragmente/Checksummen, SDK-Typing, Sandbox-Enforcement im eigenen Code, Phase 2 geteilt.
+> v0.3 (2026-12-01): Phase 2b (Web-UI mit Topologie-Editor) kommt vor 2a, JSON-Schema-Export in Phase 1 (ADR 0002).
 
 ## 1. Leitprinzipien
 
@@ -59,7 +60,8 @@ flowchart LR
   CORE -- TraceEvents --> BUS[core.EventBus]
   BUS --> MET[analysis.Metrics]
   BUS --> LOG[JSONL-Trace]
-  BUS -.Phase 2b.-> WEB[api + Web-Replay]
+  BUS -.Phase 2b.-> WEB[api + Web-UI<br/>Editor, Replay]
+  WEB -.speichert.-> TOPO
   BUS -.Phase 3.-> PCAP[PCAP-Writer]
   MET --> REP[analysis.Report<br/>JSON + Markdown/HTML]
 ```
@@ -74,12 +76,12 @@ flowchart LR
 | `services` | `Service`-Basis (Port → Handler), `udp_echo` |
 | `firewall` | `Rule`-Modell, `RuleEngine`-Protokoll, `StatelessAcl` (First-Match, Implicit Deny), Hit-Counter |
 | `traffic` | Legitime Flows (Rate, Ziel, Port) inkl. Antwortmessung, Basis für „Verfügbarkeit“ |
-| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen) |
+| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen), JSON-Schema-Export für die UI |
 | `sdk` | `Attack`-Basisklasse, `AttackContext`, `NetworkView`, Plugin-Loader, Import-Guard |
 | `attacks` | Builtins: `udp_flood` (P1), `syn_flood`, `ddos` (P2a), `fw_probe`, `fuzzer` (P3) |
 | `analysis` | Metrik-Aggregation, Report-Builder |
-| `cli` | `netsim run`, `netsim validate`, `netsim attacks list` (Typer + Rich) |
-| `api`, `web/` | Phase 2b: FastAPI + Svelte + Cytoscape.js |
+| `cli` | `netsim run`, `netsim validate`, `netsim schema`, `netsim attacks list` (Typer + Rich); `netsim ui` ab Phase 2b |
+| `api`, `web/` | Phase 2b: FastAPI (nur `127.0.0.1`) + Svelte + Cytoscape.js; Topologie-Editor lädt und speichert die Szenario-YAML, Replay mit animierten Paketen |
 
 ## 4. Paket-Lebenszyklus
 
@@ -314,12 +316,14 @@ Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a),
 
 ## 9. Phasenplan
 
+Reihenfolge: 0 → 1 → **2b → 2a** → 3 → 4 (ADR 0002). Die Bezeichnungen bleiben, damit Verweise gültig sind.
+
 | Phase | Inhalt | Abnahme |
 |---|---|---|
 | **0 – Setup** | Repo, Tooling, CI, CLAUDE.md, Skelett | CI grün auf leerem Paket |
 | **1 – MVP** | core, packets (Eth/ARP/IPv4/ICMP/UDP), net, Host/Switch/Router/Firewall, stateless ACL, Loader, Traffic-Generator, CPU-Modell, SDK v0 + Guard, `udp_flood`, Report JSON/MD, CLI | Szenario §5 läuft end-to-end; Regel 10 stellt Verfügbarkeit her; Trace-Hash deterministisch |
+| **2b – Web-UI & Editor** | FastAPI + Web-UI: Topologie-Editor (Geräte-Palette, Drag'n'Drop, Kabel zwischen Ports, Eigenschaften-Panel für IP/Gateway/ACL, Speichern als YAML), „Simulation starten“, Replay mit animierten Paketen, IDS-Platzhalter (visuell) | §5-Szenario im Editor bauen, speichern, starten und im Replay ansehen |
 | **2a – TCP & DDoS** | TCP + SYN-Backlog, `syn_flood`, `ddos` (100 Bots), HTML-Report | DDoS mit 100 Bots < 30 s Laufzeit |
-| **2b – Web-UI** | FastAPI + Web-UI (Topologie, Replay, ACL-Editor), IDS-Platzhalter (visuell) | UI-Replay eines Laufs |
 | **3 – Red-Team-Tiefe** | Stateful Firewall (Conntrack), `fw_probe` (Regel-Lücken systematisch testen) + statische ACL-Analyse (Shadowed/Redundant Rules), `fuzzer` (Mutationsstrategien über `send_raw`), IPv4-Fragmentierung/Reassembly, PCAP-Export | Fuzzer findet absichtlich eingebauten Parser-Bug in Demo-Service |
 | **4 – Blue-Team** | IDS (Schwellen + Signaturen), NAT, VLAN, ARP-Spoofing, MAC-Flooding, IPv6 | Report enthält „erkannt“-Spalte |
 
