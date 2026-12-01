@@ -94,7 +94,7 @@ class Interface:
         link = self.link
         assert link is not None
         self._busy = True
-        self.ctx.emit(TraceKind.FRAME_TX, self.node, envelope.meta, envelope.frame, iface=self.name)
+        self.ctx.emit(TraceKind.FRAME_TX, self.node, envelope.meta, frame=envelope.frame, iface=self.name)
         sim = self.ctx.sim
         tx_ns = link.serialization_ns(len(envelope.frame))
         sim.after(tx_ns, self._tx_done)
