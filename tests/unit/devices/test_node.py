@@ -96,10 +96,15 @@ def test_label_and_cause_survive_the_cpu_queue() -> None:
     assert replies == [("attack:flood1", 1, b"echo:a"), ("legit:web", 2, b"echo:b")]
 
 
-def test_trace_outside_processing_is_an_error() -> None:
-    _, _, _, node, _ = _lab()
-    with pytest.raises(RuntimeError, match="no frame is being processed"):
-        node.drop("x")
+def test_trace_outside_processing_gets_own_trace_id_and_current_label() -> None:
+    _, ctx, _, node, events = _lab()
+    node.drop("spontaneous")
+    with ctx.acting_as("legit:web"):
+        node.drop("from_timer")
+    assert [(e.trace_id, e.label, e.cause, e.data["reason"]) for e in events] == [
+        (1, "infra", None, "spontaneous"),
+        (2, "legit:web", None, "from_timer"),
+    ]
 
 
 def test_node_validation() -> None:

@@ -2,11 +2,23 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from netsim.core import Simulator, TraceEvent, TraceKind, TraceValue
 from netsim.net.envelope import FrameMeta
 
 INFRA = "infra"
+
+
+@dataclass(slots=True, frozen=True, repr=False)
+class CauseToken:
+    """Opaque snapshot of the current cause. Device code may keep it but must not look inside."""
+
+    _cause: FrameMeta | None
+    _actor: str | None
+
+    def __repr__(self) -> str:
+        return "CauseToken(...)"
 
 
 class FrameContext:
@@ -44,6 +56,20 @@ class FrameContext:
         """Make ``meta`` the current cause while its frame is handed to a device."""
         saved = (self._cause, self._actor)
         self._cause, self._actor = meta, None
+        try:
+            yield
+        finally:
+            self._cause, self._actor = saved
+
+    def snapshot(self) -> CauseToken:
+        """Capture the current cause, e.g. for a packet that waits for ARP resolution."""
+        return CauseToken(self._cause, self._actor)
+
+    @contextmanager
+    def restore(self, token: CauseToken) -> Iterator[None]:
+        """Make a captured cause current again, so deferred frames keep their own label."""
+        saved = (self._cause, self._actor)
+        self._cause, self._actor = token._cause, token._actor
         try:
             yield
         finally:
