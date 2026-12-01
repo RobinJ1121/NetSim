@@ -34,6 +34,15 @@ uv run netsim run scenarios/<name>.yaml
 - Nie direkt auf `main` pushen. Conventional Commits (`feat(packets): …`).
 - Größere Aufgaben: erst Plan vorlegen, dann umsetzen.
 
+## Arbeitsweise mit Claude (eingespielt)
+- **Pro Issue:** Plan vorlegen (Dateien, Festlegungen, Tests, Umfang) → nach Freigabe auf `feat/<GitHub-Nr>-<slug>` von aktuellem `main` umsetzen → PR öffnen.
+- **Issue-Nummern:** GitHub zählt Issues und PRs gemeinsam; Roadmap-Nr. in `docs/roadmap/phase1-issues.md` + 3 = GitHub-Nr.
+- **PR:** Titel/Beschreibung auf Englisch, mit `Closes #N`, Abschnitten Summary/Tests/Size und Abweichungen vom Plan. Über ~400 Zeilen: in mehrere PRs teilen („Part of #N“, der letzte „Closes #N“).
+- **Nach dem PR:** fragen, ob Auto-fix eingeschaltet werden soll. Gemergt wird **nur vom Nutzer** (Squash); Claude merged nie.
+- **UI (Phase 2b):** wird gemeinsam mit dem Nutzer entworfen. Keine UI-Designs oder UI-Code ohne gemeinsamen Entwurf.
+- **Tests:** gemeinsame hypothesis-Strategien in `tests/helpers/strategies.py` (importierbar über `pythonpath = ["tests"]`).
+- **Neue Session pro Issue;** Stand steht in Issues/PRs und ggf. in der Übergabe-Notiz von `/wrap`.
+
 ## Definition of Done
 - [ ] Tests für neue Logik (Parser: Roundtrip-Property-Test mit hypothesis)
 - [ ] `pytest`, `ruff check`, `ruff format --check`, `mypy` grün
