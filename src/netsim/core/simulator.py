@@ -5,6 +5,7 @@ import math
 import random
 from collections.abc import Callable
 
+from netsim.core.bus import EventBus
 from netsim.core.seeds import derive_rng
 from netsim.core.simtime import NS_PER_SECOND
 
@@ -55,11 +56,13 @@ class Simulator:
 
     Events at the same instant run in the order they were scheduled (sequence counter).
     Callbacks may schedule further events, including at the current instant.
+    Observations go to ``bus`` as trace events.
     """
 
     def __init__(self, seed: int) -> None:
         self.seed = seed
         self.rng: random.Random = derive_rng(seed, "sim", "root")
+        self.bus = EventBus()
         self._now = 0
         self._seq = 0
         self._queue: list[tuple[int, int, TimerHandle]] = []
