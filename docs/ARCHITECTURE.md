@@ -150,6 +150,8 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
 
 **Drop-Gründe bisher:** `mtu_exceeded`, `no_link`, `queue_full`, `cpu_queue_full`, `same_port`, `arp_queue_full`, `arp_timeout`, `no_route`, `bad_checksum`, `not_for_me`, `unsupported_ethertype`, `fragment_unsupported`, `proto_unsupported`, `ttl_exceeded`, `acl_deny`. Ungültige Bytes erzeugen das eigene Event `parse_error` (mit `layer`, `offset`, `detail`).
 
+**Services:** `Service.install(host)` bindet einen UDP-Port; Unterklassen implementieren nur `handle(src, sport, payload) -> bytes | None` (TCP-Services ab Phase 2a). `service_rx` bei jedem Datagramm, `service_tx` nur, wenn eine Antwort wirklich gesendet wurde; Felder `service, port, peer, sport, size`, Label vom Request. Keine eigene Bearbeitungszeit, die CPU-Queue des Hosts deckt das ab. Registry `services.SERVICES` (`kind` → Klasse) für den Loader.
+
 **Offen:** Geräte-Crash (`device_crash`, Knoten down für `restart_time`) ist noch nicht umgesetzt; das Abfangen von Exceptions würde Programmierfehler verstecken. Geplant zusammen mit dem Fuzzer (Phase 3).
 
 ## 5. Topologie-/Szenario-Format (Beispiel MVP)
