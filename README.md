@@ -22,7 +22,7 @@ uv sync
 uv run netsim run scenarios/mvp_dos.yaml
 ```
 
-Der Lauf schreibt `runs/<timestamp>/report.json` und `report.md` (mit `--trace` zusätzlich `trace.jsonl`). `uv run netsim attacks list` zeigt alle verfügbaren Angriffe, `uv run netsim validate <datei>` prüft ein Szenario.
+Der Lauf schreibt `runs/<timestamp>/report.json` und `report.md` (mit `--trace` zusätzlich `trace.jsonl`). Mit `--watch` startet der Lauf bei jeder Änderung des Szenarios oder eines Plugins in `plugins/` neu. `uv run netsim attacks list` zeigt alle verfügbaren Angriffe, `uv run netsim validate <datei>` prüft ein Szenario.
 
 ## Beispiel-Report
 _folgt mit Phase 1_

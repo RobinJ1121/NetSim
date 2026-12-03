@@ -1,3 +1,4 @@
+import os
 import sys
 import textwrap
 from importlib.metadata import EntryPoint
@@ -153,3 +154,17 @@ def test_builtins_and_entry_points(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "entry point 'renamed' (pkg_probe:Pinger): entry point name must equal meta.name 'probe'" in errors
     assert "entry point 'missing' (pkg_missing:Nothing): import failed: ModuleNotFoundError" in errors
     assert "plugin name 'pinger' is already used by builtin" in errors
+
+
+def test_rediscovery_sees_a_same_size_edit_within_the_same_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cached .pyc only records mtime in whole seconds and the size; `run --watch` must not use it."""
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)  # PYTHONDONTWRITEBYTECODE would hide the bug
+    path = write(tmp_path, "pinger.py", PING)
+    stat = path.stat()
+    assert discover_attacks([tmp_path], use_entry_points=False).plugins["pinger"].cls.meta.category == "recon"
+    path.write_text(textwrap.dedent(PING).replace('category="recon"', 'category="other"'))
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert path.stat().st_size == stat.st_size
+    assert discover_attacks([tmp_path], use_entry_points=False).plugins["pinger"].cls.meta.category == "other"

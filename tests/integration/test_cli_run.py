@@ -1,7 +1,9 @@
-"""`netsim run` and `netsim attacks list` on the shortened §5 scenario (attack 1 s)."""
+"""`netsim run` (also `--watch`) and `netsim attacks list` on the shortened §5 scenario (attack 1 s)."""
 
+import functools
 import hashlib
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,7 @@ from typer.testing import CliRunner, Result
 from netsim import cli
 from netsim.analysis import Report, render_markdown
 from netsim.cli import app
+from netsim.watch import watch
 
 MVP = Path(__file__).parents[2] / "scenarios" / "mvp_dos.yaml"
 runner = CliRunner()
@@ -121,3 +124,62 @@ def test_attacks_list(plugins: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "udp_flood" in result.output
     assert "builtin" in result.output
+
+
+CRASH = """
+from pydantic import BaseModel
+
+from netsim.sdk import Attack, AttackContext, AttackMeta
+
+
+class AnyParams(BaseModel):  # ignores the udp_flood params of the scenario
+    pass
+
+
+class Crash(Attack[AnyParams]):
+    meta = AttackMeta(name="crash", category="other", description="raises on start")
+
+    def setup(self, ctx: AttackContext) -> None:
+        raise RuntimeError("boom")
+"""
+
+
+def test_watch_reruns_after_changes_and_survives_failing_runs(
+    scenario: Path, plugins: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def use_plugin(name: str) -> Callable[[], None]:
+        def step() -> None:
+            data = yaml.safe_load(scenario.read_text())
+            data["attacks"][0]["plugin"] = name
+            scenario.write_text(yaml.safe_dump(data))
+
+        return step
+
+    def settle() -> None:
+        pass
+
+    steps = [
+        lambda: (plugins / "crash.py").write_text(CRASH),
+        use_plugin("crash"),  # a change while settling: still one run
+        settle,
+        use_plugin("nope"),
+        settle,
+        use_plugin("udp_flood"),
+        settle,
+    ]
+
+    def sleep(_: float) -> None:
+        if not steps:
+            raise KeyboardInterrupt
+        steps.pop(0)()
+
+    monkeypatch.setattr(cli, "watch_files", functools.partial(watch, sleep=sleep))
+    result = run(scenario, "--out", tmp_path / "runs", "--plugins", plugins, "--watch")
+    assert result.exit_code == 0, result.output
+    assert result.output.count("✓ mvp-dos: 4s simulated") == 2
+    assert result.output.count("run failed: RuntimeError: boom") == 1
+    assert result.output.count("unknown plugin 'nope'") == 1
+    assert result.output.count("(Ctrl+C stops)") == 4
+    assert result.output.endswith("Stopped watching.\n")
+    # failed runs leave no folder behind
+    assert len(list((tmp_path / "runs").iterdir())) == 2

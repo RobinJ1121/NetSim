@@ -104,6 +104,8 @@ attacks:
 
 Kaputte Plugins halten die Suche nicht auf: Fehler landen in `PluginRegistry.errors`. `params` werden beim Laden des Szenarios gegen das `params_model` geprüft (`attacks.<i>.params.<feld>: …`).
 
+**Ausprobieren:** `netsim attacks list` zeigt, was gefunden wurde, samt Fehlern. Beim Entwickeln startet `netsim run <szenario> --watch` nach jeder gespeicherten Änderung an Szenario oder `plugins/*.py` einen neuen Lauf; eine Exception im Plugin wird angezeigt, ohne das Beobachten zu beenden. Installierte Entry-Point-Plugins werden dabei nicht neu geladen.
+
 ## Eigene Firewall-Engines
 
 Neben Angriffen lassen sich auch Firewall-Entscheider austauschen (z. B. Rate-Limit, Geo-Blocklist). Eine Engine ist jede Klasse mit `evaluate(pkt, iface, direction) -> Verdict`; erzeugt wird sie von einer Factory, die eine `EngineConfig` bekommt (`acl`, `default_action` und die `engine_params` aus dem Szenario):
