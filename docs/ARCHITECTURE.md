@@ -378,6 +378,18 @@ Die Metriken entstehen ausschließlich aus Trace-Events und Ground-Truth-Labels.
 
 **Legitimer Traffic (`traffic`, #17):** Ein `FlowGenerator` sendet Request `k` bei `start + k/rate_pps` und meldet `flow_tx{flow, seq, timeout_ns}` (auch wenn das Senden scheitert) sowie für die erste passende Antwort `flow_rx{flow, seq, rtt_ns}`. `FlowStats` wertet nur diese Events aus: *beantwortet* (RTT ≤ Timeout), *verspätet* (RTT > Timeout), *verloren* (keine Antwort, Timeout abgelaufen), *offen* (Timeout noch nicht abgelaufen). Verfügbarkeit = beantwortet / (gesendet − offen); Latenz p50/p95 per Nearest-Rank in ganzen ns. Zeitfenster (`start_ns`, `end_ns`) liefern vor/während/nach.
 
+**Festlegungen `analysis` (#20):**
+- `Metrics(scenario)` ist ein Bus-Subscriber (`sim.bus.subscribe(metrics.observe)`). Er nutzt intern `FlowStats` und hält nur Zähler, keine Events oder Frames. `metrics.report(now_ns)` liefert einen `Report` (pydantic).
+- Der `Report` enthält nur ganze Zahlen (Zähler, ns) und keine Floats. `Report.to_json()` ist deshalb bei gleichem Seed byte-identisch. Verhältnisse wie Verfügbarkeit und Blockquote berechnet erst der Renderer.
+- Fenster: *während* = [frühester Angriffsstart, spätestes Angriffsende), das Ende wird auf die Szenario-Dauer gekürzt. *Vor* und *nach* liegen davor bzw. danach. Ohne Angriffe gibt es nur ein Fenster `total`. *Nach* enthält das Abarbeiten der Queues, die Verfügbarkeit erholt sich also erst verzögert.
+- Angriffe:
+  - *gesendet* = IPv4-`frame_tx` plus `drop`, jeweils ohne `cause` an einem kontrollierten Knoten. Der `drop` erfasst Pakete, die den Angreifer nie verlassen (z. B. `arp_queue_full`). ARP-Frames zählen nicht.
+  - *zugestellt* = `service_rx` mit dem Label des Angriffs.
+  - Drops pro Knoten und Grund.
+  - Die Sicht des Angriffs (`view`) steht pro Angriff im Report, `god_view` markiert den ganzen Report.
+- Firewall-Auswertung (Hits pro Regel, FP/FN, ungenutzte Regeln) folgt im nächsten Teil von #20.
+- Nicht enthalten: Peak-Auslastung von Queues und Links (braucht Queue-Events), `device_crash` und automatische Findings (Phase 3).
+
 Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a), `trace.jsonl` (optional, für Replay/PCAP).
 
 **PCAP:** Da Frames echte Ethernet-Bytes mit Sim-Zeitstempel sind, ist ein PCAP-Writer (Linktype 1) ein reiner Trace-Subscriber mit ca. 50 Zeilen. Es ist keine Vorab-Architektur nötig, deshalb erst in Phase 3.
