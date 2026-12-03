@@ -211,6 +211,14 @@ class RuleEngine(Protocol):
     # Verdict(action: Action, rule_id: str | None)
 ```
 
+**Festlegungen `StatelessAcl` (Phase 1):**
+- Regeln sind pydantic-Modelle (`Rule`, `PortRange`); Ports als `80` oder `"1000-2000"`, CIDR ohne gesetzte Host-Bits.
+- Ports nur mit `proto: udp|tcp`, `icmp_type` nur mit `proto: icmp`. `tcp` mit Ports wird bis zum TCP-Parser (Phase 2a) beim Laden abgelehnt. Doppelte Regel-IDs pro Bindung sind ein Fehler.
+- Keine passende Regel ⇒ `default_action` mit `rule_id=None`. Interface/Richtung ohne ACL ⇒ ungefiltert (permit). Frames ohne IPv4 (ARP) werden nie gefiltert.
+- Fragmente: `parse_frame` parst bei Fragmenten kein L4, daher passen Regeln mit Port- oder ICMP-Kriterien nie auf Fragmente, Regeln nur mit IP-Kriterien schon. Das ist eine bewusste Evasion-Lücke (Lernziel für `fw_probe`, Phase 3).
+- `hits[(binding, rule_id)]` zählt jede Entscheidung, die Default-Action unter `rule_id=None`. Das `acl_hit`-Event emittiert das Firewall-Gerät, nicht die Engine.
+- Registrierung eigener Engines über `netsim.firewall_engines` kommt mit dem Plugin-Loader (#18).
+
 - **IDS (Phase 2b):** Knotentyp `ids` bzw. Tap an einem Link, im UI sichtbar und konfigurierbar. Technisch ist es zunächst ein `NullSensor` (`observe(pkt) -> []`). Das Interface steht, damit Phase 4 nur die Implementierung ergänzt.
 
 ## 7. Angriffs-SDK (Plugin-Contract)
