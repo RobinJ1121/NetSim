@@ -137,14 +137,20 @@ class TrafficFlow(_Model):
 
 
 class AttackSpec(_Model):
-    """An attack plugin run (#18). ``params`` is checked against the plugin's params model."""
+    """An attack plugin run. ``params`` is checked against the plugin's params model."""
 
     plugin: str
     id: Name | None = None
     controls: list[Name] = Field(min_length=1)
     start: Duration
     duration: PositiveDuration
+    view: Literal["realistic", "god"] = Field(default="realistic", description="god: full topology + ACLs")
     params: dict[str, Any] = {}
+
+    @property
+    def attack_id(self) -> str:
+        """``id``, else the plugin name; also the label suffix ``attack:<id>``."""
+        return self.id or self.plugin
 
 
 class Scenario(_Model):
@@ -208,4 +214,7 @@ class Scenario(_Model):
             for node in attack.controls:
                 if not isinstance(self.nodes.get(node), HostNode):
                     errors.append(f"attacks.{i}: 'controls' must name hosts, got {node!r}")
+        for attack_id, n in Counter(attack.attack_id for attack in self.attacks).items():
+            if n > 1:
+                errors.append(f"attacks: id {attack_id!r} is used {n} times; set a unique 'id'")
         return errors

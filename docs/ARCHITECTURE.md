@@ -115,7 +115,7 @@ sequenceDiagram
   end
 ```
 
-Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
+Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
 
 Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur durch Link-Bandbreite und Egress-Queues begrenzt. Router, Firewalls und Hosts haben eine CPU-Queue; Default-`cpu_pps` pro Gerätetyp: Host 2 000, Router 50 000, Firewall 50 000 (im Szenario überschreibbar).
 
@@ -341,7 +341,16 @@ class UdpFlood(Attack[UdpFloodParams]):
                       lambda n=node: ctx.send_udp(n, self.params.target, self.params.dport, payload))
 ```
 
-### 7.4 Discovery & Leitplanke
+### 7.4 Festlegungen aus der Umsetzung (#18)
+
+- `params_model` wird in `__init_subclass__` aus `__orig_bases__` der Klasse selbst gelesen; Unterklassen eines konkreten Angriffs erben es, ohne Typargument gilt `NoParams`.
+- Zeiten in der SDK-API sind Sekunden (`float`), intern `round(s · 1e9)` ns. `every(..., until=)` ist eine absolute Sim-Zeit (inklusiv). Callbacks dürfen etwas zurückgeben (`Callable[[], object]`). `close()` bricht alle Timer ab und gibt reservierte Ports frei.
+- Alles, was über den Kontext gesendet wird, trägt `attack:<id>` (`id` aus dem Szenario, sonst der Plugin-Name; doppelte IDs sind ein Schemafehler). Das gilt auch für Pakete aus `on_packet`; sie bekommen dabei **keine** `cause` auf das empfangene Paket.
+- `on_packet` hängt als Tap am Host (`Host.add_tap`) und sieht jeden parsebaren Frame vor den Prüfungen des Stacks. `send_ip` nutzt `Host.send_packet` (fertiger IPv4-Header, Routing des Hosts).
+- `finding()` und `log()` erzeugen die Events `finding{attack, severity, title, detail}` bzw. `attack_log{attack, msg, …}` am ersten kontrollierten Knoten. `log`-Felder müssen `str`, `int` oder `bool` sein; `msg` ist positional-only.
+- `view: realistic | god` im Szenario; `RealisticView.node()` wirft `PermissionError` für nicht kontrollierte Knoten, `GodView.scenario` liefert das komplette Szenario.
+
+### 7.5 Discovery & Leitplanke
 
 - **Discovery:** Builtins + Entry-Point-Gruppe `netsim.attacks` + Ordner `plugins/` (ein Modul pro Angriff).
 - **Hot-Reload:** `netsim run --watch` lädt geänderte Plugins vor dem nächsten Lauf neu. Läufe sind kurz und deterministisch, ein Reload im laufenden Lauf ist daher unnötig.

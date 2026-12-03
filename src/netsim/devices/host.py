@@ -5,7 +5,17 @@ from ipaddress import IPv4Address
 
 from netsim.devices.node import DEFAULT_CPU_QUEUE_CAPACITY, Node
 from netsim.net import FrameContext, Interface
-from netsim.packets import ICMP, UDP, IcmpType, IpProto, IPv4, ParseError, UnreachableCode, parse_frame
+from netsim.packets import (
+    ICMP,
+    UDP,
+    IcmpType,
+    IpProto,
+    IPv4,
+    ParsedPacket,
+    ParseError,
+    UnreachableCode,
+    parse_frame,
+)
 from netsim.stack import Arp
 
 HOST_CPU_PPS = 2000
@@ -15,6 +25,8 @@ EPHEMERAL_PORTS = range(49152, 65536)
 UdpHandler = Callable[[IPv4Address, int, bytes], object]
 # (IPv4 header, ICMP message) for everything except echo requests, which the host answers itself
 IcmpHandler = Callable[[IPv4, ICMP], object]
+# (interface, parsed frame): a copy of every parsable frame the host receives (attack sniffers)
+Tap = Callable[[str, ParsedPacket], object]
 
 
 class Host(Node):
@@ -34,6 +46,7 @@ class Host(Node):
         self.arp = Arp(self)
         self.on_icmp: IcmpHandler | None = None
         self._udp: dict[int, UdpHandler] = {}
+        self._taps: list[Tap] = []
         self._next_port = EPHEMERAL_PORTS.start
 
     # --- sockets -----------------------------------------------------------------------------
@@ -45,6 +58,14 @@ class Host(Node):
 
     def unbind_udp(self, port: int) -> None:
         self._udp.pop(port, None)
+
+    def add_tap(self, tap: Tap) -> None:
+        """Get every parsable received frame, before the host checks it (like a sniffer)."""
+        self._taps.append(tap)
+
+    def remove_tap(self, tap: Tap) -> None:
+        if tap in self._taps:
+            self._taps.remove(tap)
 
     def ephemeral_port(self) -> int:
         """Next free source port, deterministic from 49152 upwards (wraps around)."""
@@ -100,6 +121,15 @@ class Host(Node):
         self.arp.send_ip(iface, next_hop, IPv4(source, dst, IpProto.UDP, segment).pack())
         return True
 
+    def send_packet(self, packet: IPv4) -> bool:
+        """Route a prebuilt IPv4 packet (own TTL, flags, checksum) by its destination."""
+        hop = self._route_or_drop(packet.dst)
+        if hop is None:
+            return False
+        iface, next_hop = hop
+        self.arp.send_ip(iface, next_hop, packet.pack())
+        return True
+
     def ping(self, dst: IPv4Address, ident: int, seq: int, data: bytes = b"") -> bool:
         return self.send_ip(dst, IpProto.ICMP, ICMP.echo_request(ident, seq, data).pack())
 
@@ -118,6 +148,8 @@ class Host(Node):
         except ParseError as exc:
             self.parse_error(iface, exc)
             return
+        for tap in tuple(self._taps):  # a tap may remove itself
+            tap(iface, pkt)
         if not pkt.checksums_valid:
             self.drop("bad_checksum", iface=iface)
             return
