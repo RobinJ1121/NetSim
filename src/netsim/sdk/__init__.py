@@ -2,6 +2,7 @@
 
 from netsim.sdk.attack import Attack, AttackMeta, NoParams, Severity
 from netsim.sdk.context import AttackContext
+from netsim.sdk.guard import GuardError, Violation, check_file, check_source
 from netsim.sdk.runner import AttackClass, AttackRun, AttackRunner
 from netsim.sdk.view import GodView, InterfaceInfo, NodeInfo, RealisticView
 
@@ -13,9 +14,13 @@ __all__ = [
     "AttackRun",
     "AttackRunner",
     "GodView",
+    "GuardError",
     "InterfaceInfo",
     "NoParams",
     "NodeInfo",
     "RealisticView",
     "Severity",
+    "Violation",
+    "check_file",
+    "check_source",
 ]
