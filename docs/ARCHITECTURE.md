@@ -201,6 +201,11 @@ attacks:
 
 **MVP-Abnahmeszenario:** Ohne Regel 10 bricht die Verfügbarkeit von `web` während des Angriffs deutlich ein (CPU-Queue des Servers läuft über). Mit Regel 10 bleibt sie bei ≈100 %. Der Report zeigt die Hits von Regel 10.
 
+**Abnahme (#22):** `tests/integration/test_mvp_acceptance.py` (Marker `slow`) fährt das Szenario unverändert über `run_scenario()`:
+- Mit Regel 10 bleibt `web` in allen Fenstern bei 100 %. Regel 10 verwirft jedes Angriffspaket, das den Angreifer verlässt (79.973 von 79.999; 26 verwirft schon der Angreifer mit `arp_queue_full`), nichts kommt am Server an. FP/FN 0, Regel 901 ungenutzt.
+- Ohne Regel 10 fällt `web` während des Angriffs auf 0,4 % (2 von 500) und erholt sich danach (246 von 250). Die CPU-Queue des Servers verwirft Angriffs- und legitime Pakete.
+- Determinismus: Ein zweiter Lauf im selben Prozess liefert denselben Trace-Hash und ein byte-identisches `report.json`. Der Hash des Laufs mit Regel 10 ist fest im Test eingetragen; so muss die CI auf Python 3.12 und 3.13 bitgleich simulieren. Der Markdown-Report dieses Laufs liegt als [`docs/examples/mvp_dos_report.md`](examples/mvp_dos_report.md) und wird vom selben Test geprüft.
+
 **Festlegungen zum Format (#16):** Die Datei liegt als `scenarios/mvp_dos.yaml` im Repo.
 - **Einheiten sind Pflicht** für Zeiten (`s`, `ms`, `us`, `ns`) und Bandbreiten (`bps`, `kbps`, `Mbps`, `Gbps`, Faktor 1000). Geparst wird mit `Decimal` zu `int` ns/bps; Werte, die keine ganzen ns/bps ergeben, sind ein Fehler. Zahlen ohne Einheit (`20`) werden abgelehnt.
 - `nodes.<name>.type` wählt das Modell (`host`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl`, `default_action`, `engine` und `engine_params` (§6).
@@ -415,7 +420,7 @@ Reihenfolge: 0 → 1 → **2b → 2a** → 3 → 4 (ADR 0002). Die Bezeichnungen
 | Phase | Inhalt | Abnahme |
 |---|---|---|
 | **0 – Setup** | Repo, Tooling, CI, CLAUDE.md, Skelett | CI grün auf leerem Paket |
-| **1 – MVP** | core, packets (Eth/ARP/IPv4/ICMP/UDP), net, Host/Switch/Router/Firewall, stateless ACL, Loader, Traffic-Generator, CPU-Modell, SDK v0 + Guard, `udp_flood`, Report JSON/MD, CLI | Szenario §5 läuft end-to-end; Regel 10 stellt Verfügbarkeit her; Trace-Hash deterministisch |
+| **1 – MVP** | core, packets (Eth/ARP/IPv4/ICMP/UDP), net, Host/Switch/Router/Firewall, stateless ACL, Loader, Traffic-Generator, CPU-Modell, SDK v0 + Guard, `udp_flood`, Report JSON/MD, CLI | Szenario §5 läuft end-to-end; Regel 10 stellt Verfügbarkeit her; Trace-Hash deterministisch (**erledigt**, #22) |
 | **2b – Web-UI & Editor** | FastAPI + Web-UI: Topologie-Editor (Geräte-Palette, Drag'n'Drop, Kabel zwischen Ports, Eigenschaften-Panel für IP/Gateway/ACL, Speichern als YAML), „Simulation starten“, Replay mit animierten Paketen, IDS-Platzhalter (visuell) | §5-Szenario im Editor bauen, speichern, starten und im Replay ansehen |
 | **2a – TCP & DDoS** | TCP + SYN-Backlog, `syn_flood`, `ddos` (100 Bots), HTML-Report | DDoS mit 100 Bots < 30 s Laufzeit |
 | **3 – Red-Team-Tiefe** | Stateful Firewall (Conntrack), `fw_probe` (Regel-Lücken systematisch testen) + statische ACL-Analyse (Shadowed/Redundant Rules), `fuzzer` (Mutationsstrategien über `send_raw`), IPv4-Fragmentierung/Reassembly, PCAP-Export | Fuzzer findet absichtlich eingebauten Parser-Bug in Demo-Service |
@@ -465,7 +470,7 @@ netsim/
 **Performance-Budget:**
 - Kein pydantic im Hot Path: Header, `ParsedPacket`, `Envelope` und `TraceEvent` sind `@dataclass(slots=True)`. pydantic nur beim Laden von Szenario und Parametern.
 - JSONL-Trace nur mit `--trace`; Metriken und Trace-Hash laufen als Subscriber im Speicher.
-- Ab Phase 1 misst ein Benchmark (`tests/perf`, Marker `slow`) Events pro Sekunde im MVP-Szenario. Zielgröße für Phase 2a: DDoS-Szenario mit 100 Bots < 30 s auf einem GitHub-Actions-Runner.
+- Ab Phase 1 misst ein Benchmark (`tests/perf`, Marker `slow`) Events pro Sekunde im MVP-Szenario. Er setzt nur eine lockere Untergrenze (10.000 Events/s); lokal sind es etwa 80.000 (≈500.000 Events in 6 s). Zielgröße für Phase 2a: DDoS-Szenario mit 100 Bots < 30 s auf einem GitHub-Actions-Runner.
 
 **Teststrategie für die Engine:**
 - **Property-Tests:** `unpack(pack(h)) == h` für alle Header; beliebige Bytes führen **nur** zu `ParseError`. Das ist interner Fuzzing-Schutz für die Parser.
