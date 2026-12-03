@@ -9,19 +9,25 @@ from netsim.analysis.report import (
     AttackReport,
     DropCount,
     Finding,
+    FirewallReport,
     FlowReport,
     FlowWindow,
     LabelClass,
+    LabelCounts,
     LabelledDropCount,
     Report,
+    RuleHits,
+    RuleRef,
     Window,
 )
 from netsim.core import TraceEvent, TraceKind
 from netsim.packets import EtherType
-from netsim.topology import Scenario
+from netsim.topology import FirewallNode, Scenario
 from netsim.traffic import FlowStats
 
 _IPV4 = EtherType.IPV4.to_bytes(2, "big")
+
+HitKey = tuple[str, str, str | None, str]  # node, binding, rule id (None = default), action
 
 
 def label_class(label: str | None) -> LabelClass:
@@ -56,6 +62,7 @@ class Metrics:
         self.scenario = scenario
         self.flow_stats = FlowStats()
         self._controls = {a.attack_id: frozenset(a.controls) for a in scenario.attacks}
+        self._hits: dict[HitKey, Counter[LabelClass]] = {}
         self._drops: Counter[tuple[str, str, LabelClass]] = Counter()
         self._attack_sent: Counter[str] = Counter()
         self._attack_delivered: Counter[str] = Counter()
@@ -67,7 +74,16 @@ class Metrics:
         cls = label_class(event.label)
         attack = event.label.removeprefix("attack:") if cls == "attack" and event.label else None
         kind = event.kind
-        if kind == TraceKind.DROP:
+        if kind == TraceKind.ACL_HIT:
+            rule_id = event.data.get("rule_id")
+            key = (
+                event.node,
+                str(event.data["binding"]),
+                None if rule_id is None else str(rule_id),
+                str(event.data["action"]),
+            )
+            self._hits.setdefault(key, Counter())[cls] += 1
+        elif kind == TraceKind.DROP:
             reason = str(event.data["reason"])
             self._drops[event.node, reason, cls] += 1
             if attack is not None:
@@ -109,6 +125,7 @@ class Metrics:
             god_view=any(a.view == "god" for a in self.scenario.attacks),
             windows=windows,
             flows=self._flows(windows, now_ns),
+            firewall=self._firewall(),
             attacks=self._attacks(),
             drops=[
                 LabelledDropCount(node=node, reason=reason, label_class=cls, count=n)
@@ -138,6 +155,49 @@ class Metrics:
                 )
             reports.append(FlowReport(flow=flow, windows=rows))
         return reports
+
+    def _firewall(self) -> FirewallReport:
+        acl_order: dict[tuple[str, str, str], int] = {}
+        for node, spec in self.scenario.nodes.items():
+            if isinstance(spec, FirewallNode):
+                for binding, acl in spec.acl.items():
+                    for pos, rule in enumerate(acl):
+                        acl_order[node, binding, str(rule.id)] = pos
+
+        def order(key: HitKey) -> tuple[str, str, int, str, str]:
+            node, binding, rule_id, action = key
+            if rule_id is None:  # the default action comes after all rules
+                return node, binding, len(acl_order) + 1, "", action
+            return node, binding, acl_order.get((node, binding, rule_id), len(acl_order)), rule_id, action
+
+        rules = [
+            RuleHits(
+                node=key[0],
+                binding=key[1],
+                rule_id=key[2],
+                action=key[3],
+                hits=LabelCounts(attack=counts["attack"], legit=counts["legit"], infra=counts["infra"]),
+            )
+            for key, counts in sorted(self._hits.items(), key=lambda item: order(item[0]))
+        ]
+        hit = {(r.node, r.binding, r.rule_id) for r in rules}
+        unused = [
+            RuleRef(node=node, binding=binding, rule_id=rule_id)
+            for (node, binding, rule_id), _ in sorted(acl_order.items(), key=lambda i: (*i[0][:2], i[1]))
+            if (node, binding, rule_id) not in hit
+        ]
+        denied = [r for r in rules if r.action == "deny"]
+        permitted = [r for r in rules if r.action == "permit"]
+        attack_denied = sum(r.hits.attack for r in denied)
+        false_negatives = sum(r.hits.attack for r in permitted)
+        return FirewallReport(
+            rules=rules,
+            unused_rules=unused,
+            false_positives=sum(r.hits.legit for r in denied),
+            false_negatives=false_negatives,
+            attack_denied=attack_denied,
+            attack_decisions=attack_denied + false_negatives,
+        )
 
     def _attacks(self) -> list[AttackReport]:
         reports = []

@@ -32,6 +32,10 @@ def run_mvp(*, rule_10: bool) -> Report:
     return metrics.report(now_ns=net.sim.now)
 
 
+def origin_drops(report: Report) -> int:
+    return sum(d.count for d in report.attacks[0].drops if d.node == "attacker")
+
+
 @pytest.fixture(scope="module")
 def with_rule_10() -> Report:
     return run_mvp(rule_10=True)
@@ -49,6 +53,29 @@ def test_rule_10_drops_the_whole_flood_at_the_firewall(with_rule_10: Report) -> 
     # every packet is dropped: at the attacker (ARP pending queue full) or by the ACL
     assert sum(d.count for d in attack.drops) == attack.sent
     assert {d.reason for d in attack.drops if d.node == "fw1"} == {"acl_deny"}
+
+
+def test_report_shows_the_hits_of_rule_10(with_rule_10: Report) -> None:
+    (attack,) = with_rule_10.attacks
+    fw = with_rule_10.firewall
+    rule_10 = next(r for r in fw.rules if r.rule_id == "10")
+    # every attack packet that left the attacker hits rule 10
+    assert rule_10.hits.attack == attack.sent - origin_drops(with_rule_10) > 7000
+    assert (rule_10.hits.legit, fw.false_positives, fw.false_negatives) == (0, 0, 0)
+    assert fw.attack_denied == fw.attack_decisions == rule_10.hits.attack
+    assert [r.rule_id for r in fw.unused_rules] == ["901"]
+
+
+def test_without_rule_10_the_flood_is_a_false_negative(without_rule_10: Report) -> None:
+    (attack,) = without_rule_10.attacks
+    fw = without_rule_10.firewall
+    rule_900 = next(r for r in fw.rules if r.rule_id == "900")
+    rule_901 = next(r for r in fw.rules if r.rule_id == "901")
+    assert rule_900.hits.attack == attack.sent - origin_drops(without_rule_10)
+    # the attacker answers the echo replies with port unreachables: attack-caused, also permitted
+    assert rule_901.hits.attack > 0
+    assert fw.false_negatives == rule_900.hits.attack + rule_901.hits.attack
+    assert (fw.attack_denied, fw.false_positives, fw.unused_rules) == (0, 0, [])
 
 
 def test_availability_stays_full_with_rule_10(with_rule_10: Report) -> None:
