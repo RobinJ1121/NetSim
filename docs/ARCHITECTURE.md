@@ -390,6 +390,7 @@ Die Metriken entstehen ausschließlich aus Trace-Events und Ground-Truth-Labels.
   - *zugestellt* = `service_rx` mit dem Label des Angriffs.
   - Drops pro Knoten und Grund.
   - Die Sicht des Angriffs (`view`) steht pro Angriff im Report, `god_view` markiert den ganzen Report.
+- `render_markdown(report)` erzeugt den Markdown-Report (GitHub-Tabellen). Er berechnet Verfügbarkeit und Blockquote mit Ganzzahlarithmetik (eine Nachkommastelle, kaufmännisch gerundet) und zeigt RTTs in ms mit µs-Auflösung. Leere Abschnitte erscheinen als „_None._“, fehlende Werte als `-`. `|` und Zeilenumbrüche in Texten aus Plugins werden maskiert.
 - Nicht enthalten: Peak-Auslastung von Queues und Links (braucht Queue-Events), `device_crash` und automatische Findings (Phase 3).
 
 Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a), `trace.jsonl` (optional, für Replay/PCAP).
