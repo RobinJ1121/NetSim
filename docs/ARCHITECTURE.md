@@ -354,7 +354,7 @@ class UdpFlood(Attack[UdpFloodParams]):
 
 ### 7.5 Discovery & Leitplanke
 
-- **Discovery:** Builtins + Entry-Point-Gruppe `netsim.attacks` + Ordner `plugins/` (ein Modul pro Angriff).
+- **Discovery (`sdk.discover_attacks`):** Builtins (`netsim.attacks.BUILTIN_ATTACKS`) → Entry-Point-Gruppe `netsim.attacks` (Name = `meta.name`) → Ordner `plugins/` (jede `*.py` ohne führendes `_`; registriert werden alle nicht-abstrakten `Attack`-Unterklassen mit `meta`). Der erste Name gewinnt. Fehler (Guard, Import, fehlendes `meta`, Namenskonflikt) sammelt `PluginRegistry.errors`, ohne die Suche abzubrechen. Anleitung: `docs/sdk.md`.
 - **Hot-Reload:** `netsim run --watch` lädt geänderte Plugins vor dem nächsten Lauf neu. Läufe sind kurz und deterministisch, ein Reload im laufenden Lauf ist daher unnötig.
 - **Import-Guard (`sdk.guard`):** Der AST des Plugins wird vor dem Import geprüft. Abgelehnt werden Importe von `asyncio`, `ctypes`, `http`, `httpx`, `multiprocessing`, `requests`, `scapy`, `socket`, `socketserver`, `ssl`, `subprocess`, `urllib` (inkl. Untermodulen), `os.system`/`os.popen`/`os.fork`/`os.exec*`/`os.spawn*` (als Import oder Attribut) sowie `__import__()`/`import_module()` mit verbotenem oder nicht-literalem Namen. Alle Verstöße werden mit Datei und Zeile gemeldet (`GuardError`).
   - Ausdrücklich **keine Security-Grenze**, sondern ein Schutz vor Versehen: Plugins laufen im selben Python-Prozess.
