@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
-from netsim.firewall import Action, Rule, parse_binding
+from netsim.firewall import DEFAULT_ENGINE, Action, Rule, parse_binding
 from netsim.services import SERVICES
 from netsim.topology.units import Bandwidth, Duration, PositiveDuration
 
@@ -91,6 +91,8 @@ class FirewallNode(_RoutingNode):
     type: Literal["firewall"]
     acl: dict[str, list[Rule]] = Field(default={}, description="'<iface>.in' / '<iface>.out' -> rules")
     default_action: Action = Action.DENY
+    engine: str = Field(default=DEFAULT_ENGINE, description="firewall engine (built-in or plugin)")
+    engine_params: dict[str, Any] = Field(default={}, description="checked by the engine")
 
     @model_validator(mode="after")
     def _check_acl(self) -> Self:

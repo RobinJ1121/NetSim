@@ -1,9 +1,9 @@
 """The ``RuleEngine`` protocol and the built-in stateless ACL (first match, implicit deny)."""
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from netsim.firewall.rules import Action, Direction, Rule
 from netsim.packets import ParsedPacket
@@ -25,10 +25,24 @@ class Verdict:
 UNFILTERED = Verdict(Action.PERMIT, filtered=False)
 
 
+@runtime_checkable
 class RuleEngine(Protocol):
     """A firewall decision engine. Any class with this method fits; no subclassing needed."""
 
     def evaluate(self, pkt: ParsedPacket, iface: str, direction: Direction) -> Verdict: ...
+
+
+@dataclass(slots=True, frozen=True)
+class EngineConfig:
+    """What a scenario firewall passes to its engine factory (``engine``, ``engine_params``)."""
+
+    acl: Mapping[str, Sequence[Rule]]
+    default_action: Action
+    params: Mapping[str, Any]
+
+
+# Builds an engine for one firewall; raises ValueError (or pydantic's ValidationError) on bad params.
+EngineFactory = Callable[[EngineConfig], RuleEngine]
 
 
 def parse_binding(binding: str) -> tuple[str, Direction]:
@@ -87,3 +101,14 @@ class StatelessAcl:
                 return Verdict(rule.action, rule_id)
         self.hits[(binding, None)] += 1
         return Verdict(self.default_action)
+
+
+def stateless_acl(config: EngineConfig) -> StatelessAcl:
+    """Factory of the built-in engine; it takes no ``engine_params``."""
+    if config.params:
+        raise ValueError(f"stateless_acl takes no engine_params, got {sorted(config.params)}")
+    return StatelessAcl(config.acl, default_action=config.default_action)
+
+
+DEFAULT_ENGINE = "stateless_acl"
+BUILTIN_ENGINES: dict[str, EngineFactory] = {DEFAULT_ENGINE: stateless_acl}

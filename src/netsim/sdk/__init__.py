@@ -3,11 +3,20 @@
 from netsim.sdk.attack import Attack, AttackMeta, NoParams, Severity
 from netsim.sdk.context import AttackContext
 from netsim.sdk.guard import GuardError, Violation, check_file, check_source
-from netsim.sdk.loader import ENTRY_POINT_GROUP, PluginInfo, PluginRegistry, discover_attacks
+from netsim.sdk.loader import (
+    ENGINE_ENTRY_POINT_GROUP,
+    ENTRY_POINT_GROUP,
+    EngineRegistry,
+    PluginInfo,
+    PluginRegistry,
+    discover_attacks,
+    discover_engines,
+)
 from netsim.sdk.runner import AttackClass, AttackRun, AttackRunner
 from netsim.sdk.view import GodView, InterfaceInfo, NodeInfo, RealisticView
 
 __all__ = [
+    "ENGINE_ENTRY_POINT_GROUP",
     "ENTRY_POINT_GROUP",
     "Attack",
     "AttackClass",
@@ -15,6 +24,7 @@ __all__ = [
     "AttackMeta",
     "AttackRun",
     "AttackRunner",
+    "EngineRegistry",
     "GodView",
     "GuardError",
     "InterfaceInfo",
@@ -28,4 +38,5 @@ __all__ = [
     "check_file",
     "check_source",
     "discover_attacks",
+    "discover_engines",
 ]
