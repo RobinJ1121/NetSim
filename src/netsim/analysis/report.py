@@ -42,6 +42,47 @@ class FlowReport(_Model):
     windows: list[FlowWindow]
 
 
+class LabelCounts(_Model):
+    attack: int = 0
+    legit: int = 0
+    infra: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.attack + self.legit + self.infra
+
+
+class RuleHits(_Model):
+    """ACL decisions of one rule; ``rule_id=None`` is the default action of the binding."""
+
+    node: str
+    binding: str
+    rule_id: str | None
+    action: str
+    hits: LabelCounts
+
+
+class RuleRef(_Model):
+    node: str
+    binding: str
+    rule_id: str
+
+
+class FirewallReport(_Model):
+    """Counted per ACL decision: a packet passing two filtered bindings counts twice.
+
+    - ``false_positives``: legitimate packets denied; ``false_negatives``: attack packets permitted.
+    - Block rate = ``attack_denied / attack_decisions``.
+    """
+
+    rules: list[RuleHits]
+    unused_rules: list[RuleRef]
+    false_positives: int
+    false_negatives: int
+    attack_denied: int
+    attack_decisions: int
+
+
 class DropCount(_Model):
     node: str
     reason: str
@@ -88,6 +129,7 @@ class Report(_Model):
     """True if any attack ran with ``view: god`` (full topology and ACLs)."""
     windows: list[Window]
     flows: list[FlowReport]
+    firewall: FirewallReport
     attacks: list[AttackReport]
     drops: list[LabelledDropCount]
     findings: list[Finding]

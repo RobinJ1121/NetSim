@@ -36,6 +36,13 @@ def ev(  # noqa: PLR0913 - mirrors the TraceEvent fields
     return TraceEvent(t, kind, node, label=label, trace_id=1, cause=cause, frame=frame, data=data)
 
 
+def hit(label: str, action: str, rule_id: str | None = None, binding: str = "outside.in") -> TraceEvent:
+    data: dict[str, TraceValue] = {"binding": binding, "action": action}
+    if rule_id is not None:
+        data["rule_id"] = rule_id
+    return TraceEvent(0, TraceKind.ACL_HIT, "fw1", label=label, trace_id=1, data=data)
+
+
 def feed(metrics: Metrics, *events: TraceEvent) -> Report:
     for event in events:
         metrics.observe(event)
@@ -81,6 +88,59 @@ def test_flows_are_split_by_window() -> None:
         ("after", 1, 0, 1),
     ]
     assert flow.windows[0].rtt_p50_ns == 5_000_000
+
+
+def test_rule_hits_by_label_class_fp_fn_and_unused_rules() -> None:
+    report = feed(
+        Metrics(scenario()),
+        hit(ATTACK, "deny", "10"),
+        hit(ATTACK, "deny", "10"),
+        hit("legit:web", "deny", "10"),  # false positive
+        hit(ATTACK, "permit", "900"),  # false negative
+        hit("legit:web", "permit", "900"),
+        hit("infra", "deny"),  # default action
+    )
+    fw = report.firewall
+    assert [(r.rule_id, r.action, r.hits.attack, r.hits.legit, r.hits.infra) for r in fw.rules] == [
+        ("10", "deny", 2, 1, 0),
+        ("900", "permit", 1, 1, 0),
+        (None, "deny", 0, 0, 1),
+    ]
+    assert [r.rule_id for r in fw.unused_rules] == ["901"]
+    assert (fw.false_positives, fw.false_negatives) == (1, 1)
+    assert (fw.attack_denied, fw.attack_decisions) == (2, 3)
+
+
+def test_rules_follow_the_acl_order_per_binding() -> None:
+    sc = scenario(
+        nodes={
+            **yaml.safe_load(MVP.read_text())["nodes"],
+            "fw1": {
+                "type": "firewall",
+                "ifaces": {"outside": "10.0.1.1/24", "inside": "10.0.2.1/24"},
+                "acl": {
+                    "outside.in": [{"id": 20, "action": "permit"}, {"id": 5, "action": "deny"}],
+                    "inside.out": [{"id": 1, "action": "permit"}],
+                },
+            },
+        }
+    )
+    report = feed(
+        Metrics(sc),
+        hit("legit:web", "deny"),  # default of outside.in, listed after its rules
+        hit("legit:web", "deny", "5"),
+        hit("legit:web", "permit", "20"),
+        hit("legit:web", "permit", "1", binding="inside.out"),
+    )
+    fw = report.firewall
+    assert [(r.binding, r.rule_id) for r in fw.rules] == [
+        ("inside.out", "1"),
+        ("outside.in", "20"),
+        ("outside.in", "5"),
+        ("outside.in", None),
+    ]
+    assert fw.unused_rules == []
+    assert fw.false_positives == 2
 
 
 def test_attack_sent_counts_own_ipv4_frames_and_drops_at_the_origin() -> None:
@@ -137,11 +197,8 @@ def test_findings_and_god_view_marker() -> None:
 
 
 def test_json_is_deterministic_and_round_trips() -> None:
-    events = [
-        ev(TraceKind.DROP, "server", ATTACK, reason="cpu_queue_full"),
-        ev(TraceKind.SERVICE_RX, "server", ATTACK, port=7),
-    ]
+    events = [hit(ATTACK, "deny", "10"), ev(TraceKind.DROP, "server", ATTACK, reason="cpu_queue_full")]
     first, second = feed(Metrics(scenario()), *events), feed(Metrics(scenario()), *events)
     assert first.to_json() == second.to_json()
     assert Report.from_json(first.to_json()) == first
-    assert "." not in first.to_json()  # integers only, no floats
+    assert "." not in first.to_json().replace("outside.in", "")  # integers only, no floats

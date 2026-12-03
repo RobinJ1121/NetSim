@@ -382,12 +382,14 @@ Die Metriken entstehen ausschließlich aus Trace-Events und Ground-Truth-Labels.
 - `Metrics(scenario)` ist ein Bus-Subscriber (`sim.bus.subscribe(metrics.observe)`). Er nutzt intern `FlowStats` und hält nur Zähler, keine Events oder Frames. `metrics.report(now_ns)` liefert einen `Report` (pydantic).
 - Der `Report` enthält nur ganze Zahlen (Zähler, ns) und keine Floats. `Report.to_json()` ist deshalb bei gleichem Seed byte-identisch. Verhältnisse wie Verfügbarkeit und Blockquote berechnet erst der Renderer.
 - Fenster: *während* = [frühester Angriffsstart, spätestes Angriffsende), das Ende wird auf die Szenario-Dauer gekürzt. *Vor* und *nach* liegen davor bzw. danach. Ohne Angriffe gibt es nur ein Fenster `total`. *Nach* enthält das Abarbeiten der Queues, die Verfügbarkeit erholt sich also erst verzögert.
+- Firewall: Hits pro `(node, binding, rule_id, action)`, getrennt nach attack/legit/infra. Die Default-Action ist eine eigene Zeile ohne `rule_id`. Ungenutzte Regeln sind die Regeln der Szenario-ACL ohne Hit.
+  - Gezählt wird **pro ACL-Entscheidung**: FP = legit + `deny`, FN = attack + `permit`, Blockquote = `attack_denied / attack_decisions`.
+  - Auch Pakete, die ein Angriff nur auslöst (z. B. ICMP Port Unreachable des Angreifers auf Echo-Antworten), tragen dessen Label und zählen mit.
 - Angriffe:
   - *gesendet* = IPv4-`frame_tx` plus `drop`, jeweils ohne `cause` an einem kontrollierten Knoten. Der `drop` erfasst Pakete, die den Angreifer nie verlassen (z. B. `arp_queue_full`). ARP-Frames zählen nicht.
   - *zugestellt* = `service_rx` mit dem Label des Angriffs.
   - Drops pro Knoten und Grund.
   - Die Sicht des Angriffs (`view`) steht pro Angriff im Report, `god_view` markiert den ganzen Report.
-- Firewall-Auswertung (Hits pro Regel, FP/FN, ungenutzte Regeln) folgt im nächsten Teil von #20.
 - Nicht enthalten: Peak-Auslastung von Queues und Links (braucht Queue-Events), `device_crash` und automatische Findings (Phase 3).
 
 Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a), `trace.jsonl` (optional, für Replay/PCAP).
