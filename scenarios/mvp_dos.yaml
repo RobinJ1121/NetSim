@@ -1,0 +1,41 @@
+# MVP acceptance scenario (ARCHITECTURE §5): a UDP flood starves the echo service on `server`;
+# rule 10 on fw1 blocks the attacker and restores availability for `client`.
+name: mvp-dos
+seed: 42
+duration: 20s
+
+nodes:
+  attacker: {type: host, ifaces: {eth0: 10.0.1.66/24}, gateway: 10.0.1.1}
+  client:   {type: host, ifaces: {eth0: 10.0.1.20/24}, gateway: 10.0.1.1}
+  sw1:      {type: switch, ports: 4}
+  fw1:
+    type: firewall
+    ifaces: {outside: 10.0.1.1/24, inside: 10.0.2.1/24}
+    acl:
+      outside.in:
+        - {id: 10,  action: deny,   src: 10.0.1.66/32, comment: "block the attacker"}
+        - {id: 900, action: permit, proto: udp, dst: 10.0.2.10/32, dport: 7}
+        - {id: 901, action: permit, proto: icmp}
+      # implicit deny at the end
+  server:
+    type: host
+    ifaces: {eth0: 10.0.2.10/24}
+    gateway: 10.0.2.1
+    cpu_pps: 2000
+    services: [{kind: udp_echo, port: 7}]
+
+links:
+  - {a: attacker.eth0, b: sw1.p1, bandwidth: 100Mbps, latency: 1ms}
+  - {a: client.eth0,   b: sw1.p2, bandwidth: 100Mbps, latency: 1ms}
+  - {a: sw1.p3,        b: fw1.outside, bandwidth: 1Gbps, latency: 0.5ms}
+  - {a: fw1.inside,    b: server.eth0, bandwidth: 1Gbps, latency: 0.5ms}
+
+traffic:
+  - {id: web, from: client, to: 10.0.2.10, proto: udp, dport: 7, rate_pps: 50}
+
+attacks:
+  - plugin: udp_flood
+    controls: [attacker]
+    start: 5s
+    duration: 10s
+    params: {target: 10.0.2.10, dport: 7, rate_pps: 8000, payload_size: 512}

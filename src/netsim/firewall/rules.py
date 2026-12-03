@@ -4,7 +4,9 @@ from enum import StrEnum
 from ipaddress import IPv4Network
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, model_validator
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 from netsim.packets import ICMP, UDP, IpProto, ParsedPacket
 
@@ -54,6 +56,18 @@ class PortRange(BaseModel):
         if self.lo > self.hi:
             raise ValueError(f"port range {self.lo}-{self.hi} is reversed")
         return self
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        """Scenario files write ``80`` or ``"1000-2000"``, not the ``{lo, hi}`` object."""
+        return {
+            "anyOf": [
+                {"type": "integer", "minimum": 0, "maximum": 0xFFFF},
+                {"type": "string", "pattern": r"^\s*\d+\s*(-\s*\d+\s*)?$"},
+            ]
+        }
 
     def __contains__(self, port: object) -> bool:
         return isinstance(port, int) and self.lo <= port <= self.hi
