@@ -359,6 +359,9 @@ class UdpFlood(Attack[UdpFloodParams]):
 
 - **Discovery (`sdk.discover_attacks`):** Builtins (`netsim.attacks.BUILTIN_ATTACKS`) → Entry-Point-Gruppe `netsim.attacks` (Name = `meta.name`) → Ordner `plugins/` (jede `*.py` ohne führendes `_`; registriert werden alle nicht-abstrakten `Attack`-Unterklassen mit `meta`). Der erste Name gewinnt. Fehler (Guard, Import, fehlendes `meta`, Namenskonflikt) sammelt `PluginRegistry.errors`, ohne die Suche abzubrechen. Anleitung: `docs/sdk.md`.
 - **Hot-Reload:** `netsim run --watch` lädt geänderte Plugins vor dem nächsten Lauf neu. Läufe sind kurz und deterministisch, ein Reload im laufenden Lauf ist daher unnötig.
+  - Umsetzung (#21): `netsim.watch` pollt `(mtime_ns, Größe)` der Szenario-Datei und aller `*.py` im Plugin-Ordner (auch `_`-Helfer). Nach einer Änderung wartet es, bis die Dateien ein Intervall lang stabil sind, und startet dann einen neuen Lauf mit frischer Discovery. Kein Extra-Paket, keine Threads.
+  - Plugin-Dateien werden aus dem Quelltext kompiliert, nicht über den `.pyc`-Cache: Der prüft nur mtime in ganzen Sekunden und die Größe und würde schnelle Änderungen gleicher Länge übersehen.
+  - Fehlgeschlagene Läufe (Szenario-Fehler, Exception im Plugin) beenden `--watch` nicht; ihr Run-Ordner wird gelöscht. Entry-Point-Plugins (installierte Pakete) werden nicht neu geladen. Ctrl+C beendet mit Exit 0.
 - **Import-Guard (`sdk.guard`):** Der AST des Plugins wird vor dem Import geprüft. Abgelehnt werden Importe von `asyncio`, `ctypes`, `http`, `httpx`, `multiprocessing`, `requests`, `scapy`, `socket`, `socketserver`, `ssl`, `subprocess`, `urllib` (inkl. Untermodulen), `os.system`/`os.popen`/`os.fork`/`os.exec*`/`os.spawn*` (als Import oder Attribut) sowie `__import__()`/`import_module()` mit verbotenem oder nicht-literalem Namen. Alle Verstöße werden mit Datei und Zeile gemeldet (`GuardError`).
   - Ausdrücklich **keine Security-Grenze**, sondern ein Schutz vor Versehen: Plugins laufen im selben Python-Prozess.
 - **Enforcement im eigenen Code** (ab Phase 0):
@@ -401,6 +404,7 @@ Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a),
 - `--trace` schreibt `trace.jsonl` (Header + ein Event pro Zeile). Der Trace-Hash wird immer berechnet und ausgegeben; er entspricht dem SHA-256 der Datei ohne Header.
 - Discovery-Fehler sind bei `run` nur Warnungen. Abgebrochen wird erst, wenn das Szenario ein fehlendes Plugin braucht (`ScenarioError`, Exit 1, der Run-Ordner wird wieder gelöscht). `netsim attacks list` endet bei Discovery-Fehlern mit Exit 1.
 - Exit-Code 0 heißt „Lauf ok“, unabhängig davon, wie gut die Firewall abschneidet.
+- `--watch` siehe §7.5 (Hot-Reload).
 
 **PCAP:** Da Frames echte Ethernet-Bytes mit Sim-Zeitstempel sind, ist ein PCAP-Writer (Linktype 1) ein reiner Trace-Subscriber mit ca. 50 Zeilen. Es ist keine Vorab-Architektur nötig, deshalb erst in Phase 3.
 

@@ -5,7 +5,7 @@ import shutil
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -20,6 +20,7 @@ from netsim.run import RunResult, run_scenario
 from netsim.sdk import discover_attacks, discover_engines
 from netsim.sdk.loader import DEFAULT_PLUGIN_DIR
 from netsim.topology import ScenarioError, format_duration, load_scenario, scenario_json_schema
+from netsim.watch import watch as watch_files
 
 app = typer.Typer(help="NetSim: closed-world network simulator with an attack SDK.", no_args_is_help=True)
 attacks_app = typer.Typer(help="Inspect attack plugins.", no_args_is_help=True)
@@ -53,12 +54,44 @@ def run(
     out: Annotated[Path, typer.Option("--out", "-o", help="Parent folder of the run folder.")] = Path("runs"),
     trace: Annotated[bool, typer.Option("--trace", help="Also write every event to trace.jsonl.")] = False,
     plugins: PluginsOption = DEFAULT_PLUGIN_DIR,
+    watch: Annotated[
+        bool, typer.Option("--watch", help="Run again whenever the scenario or a plugin file changes.")
+    ] = False,
 ) -> None:
     """Simulate a scenario and write report.json and report.md to OUT/<timestamp>/."""
+    if not watch:
+        if not _run_once(scenario, out, trace, plugins):
+            raise typer.Exit(code=1)
+        return
+
+    def action() -> None:
+        try:
+            _run_once(scenario, out, trace, plugins)
+        except Exception as exc:  # a plugin may raise anything; keep watching
+            console.print(f"[red]✗[/] run failed: {escape(f'{type(exc).__name__}: {exc}')}")
+        console.print(f"[dim]Watching {escape(str(scenario))} and {escape(str(plugins))}/ (Ctrl+C stops)[/]")
+
+    try:
+        watch_files(lambda: _watched_files(scenario, plugins), action)
+    except KeyboardInterrupt:
+        console.print("Stopped watching.")
+
+
+def _watched_files(scenario: Path, plugins: Path) -> list[Path]:
+    # helpers (_*.py) too: plugins may import them
+    return [scenario, *sorted(plugins.glob("*.py"))] if plugins.is_dir() else [scenario]
+
+
+def _run_once(scenario: Path, out: Path, trace: bool, plugins: Path) -> bool:
+    """One run; prints problems and returns False if the scenario cannot run.
+
+    Plugins are discovered anew on every call, so ``--watch`` picks up edited plugin files.
+    """
     try:
         spec = load_scenario(scenario)
     except ScenarioError as exc:
-        _fail(scenario, exc)
+        _print_problems(scenario, exc)
+        return False
     attacks = discover_attacks((plugins,))
     engines = discover_engines()
     for error in attacks.errors + engines.errors:
@@ -75,17 +108,21 @@ def run(
             )
     except ScenarioError as exc:
         shutil.rmtree(run_dir)
-        _fail(scenario, exc)
+        _print_problems(scenario, exc)
+        return False
+    except BaseException:
+        shutil.rmtree(run_dir)  # no half-written run folders (plugin error, Ctrl+C)
+        raise
     (run_dir / "report.json").write_text(result.report.to_json(), encoding="utf-8")
     (run_dir / "report.md").write_text(render_markdown(result.report), encoding="utf-8")
     _summary(result, run_dir)
+    return True
 
 
-def _fail(scenario: Path, exc: ScenarioError) -> NoReturn:
+def _print_problems(scenario: Path, exc: ScenarioError) -> None:
     console.print(f"[red]✗[/] {escape(str(scenario))}: {len(exc.errors)} problem(s)")
     for error in exc.errors:
         console.print(f"  • {escape(error)}")
-    raise typer.Exit(code=1) from None
 
 
 def _new_run_dir(parent: Path) -> Path:
@@ -129,7 +166,8 @@ def validate(scenario: Annotated[Path, typer.Argument(help="Path to a scenario Y
     try:
         spec = load_scenario(scenario)
     except ScenarioError as exc:
-        _fail(scenario, exc)
+        _print_problems(scenario, exc)
+        raise typer.Exit(code=1) from None
     console.print(
         f"[green]✓[/] {escape(str(scenario))}: {escape(spec.name)}, {len(spec.nodes)} nodes, "
         f"{len(spec.links)} links, {len(spec.traffic)} flows, {len(spec.attacks)} attacks, "

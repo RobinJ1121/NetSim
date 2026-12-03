@@ -139,9 +139,12 @@ def _import_file(path: Path) -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
+    # Compiled from source, not via the loader: a cached .pyc is only checked against mtime in
+    # whole seconds and the size, so `run --watch` could miss a quick same-size edit.
+    code = compile(path.read_bytes(), str(path), "exec")
     sys.modules[name] = module  # pydantic resolves annotations through sys.modules
     try:
-        spec.loader.exec_module(module)
+        exec(code, module.__dict__)
     except BaseException:
         del sys.modules[name]
         raise
