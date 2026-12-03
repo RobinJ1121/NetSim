@@ -35,6 +35,12 @@ NO_META = PING.replace(
 )
 
 
+@pytest.fixture(autouse=True)
+def no_builtins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests look at folders and entry points only; builtins (udp_flood, ...) stay out."""
+    monkeypatch.setattr("netsim.attacks.BUILTIN_ATTACKS", ())
+
+
 def write(folder: Path, name: str, source: str) -> Path:
     path = folder / name
     path.write_text(textwrap.dedent(source))

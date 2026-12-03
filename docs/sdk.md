@@ -54,6 +54,12 @@ attacks:
     params: {target: 10.0.2.10, ports: [7, 9]}
 ```
 
+## Eingebaute Angriffe
+
+| Name | Kategorie | Parameter |
+|---|---|---|
+| `udp_flood` | `dos` | `target`, `dport` (7), `rate_pps` (5000, **pro kontrolliertem Knoten**), `payload_size` (512, 0–1472), optional `sport` (sonst neuer Ephemeral-Port je Datagramm) und `src` (gefälschte Absenderadresse). Meldet am Ende ein `finding` mit der Zahl der gesendeten Datagramme. Quelltext: `src/netsim/attacks/udp_flood.py`. |
+
 ## Bausteine
 
 | Element | Bedeutung |
