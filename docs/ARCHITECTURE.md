@@ -200,6 +200,13 @@ attacks:
 
 **MVP-Abnahmeszenario:** Ohne Regel 10 bricht die Verfügbarkeit von `web` während des Angriffs deutlich ein (CPU-Queue des Servers läuft über). Mit Regel 10 bleibt sie bei ≈100 %. Der Report zeigt die Hits von Regel 10.
 
+**Festlegungen zum Format (#16):** Die Datei liegt als `scenarios/mvp_dos.yaml` im Repo.
+- **Einheiten sind Pflicht** für Zeiten (`s`, `ms`, `us`, `ns`) und Bandbreiten (`bps`, `kbps`, `Mbps`, `Gbps`, Faktor 1000). Geparst wird mit `Decimal` zu `int` ns/bps; Werte, die keine ganzen ns/bps ergeben, sind ein Fehler. Zahlen ohne Einheit (`20`) werden abgelehnt.
+- `nodes.<name>.type` wählt das Modell (`host`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl` und `default_action`.
+- Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
+- `traffic` und `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
+- `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
+
 ## 6. Firewall
 
 - **Regel:** `id, action (permit|deny), proto (any|icmp|udp|tcp), src/dst (CIDR), sport/dport (Port oder Range), icmp_type?, comment`.
