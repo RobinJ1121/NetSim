@@ -115,7 +115,7 @@ class LinkSpec(_Model):
 
 
 class TrafficFlow(_Model):
-    """Legitimate traffic (implemented in #17): ``from`` sends to ``to`` and measures replies."""
+    """Legitimate traffic: ``from`` sends ``rate_pps`` requests to ``to`` and measures the replies."""
 
     id: Name
     from_: Name = Field(alias="from")
@@ -123,6 +123,17 @@ class TrafficFlow(_Model):
     proto: Literal["udp"] = "udp"
     dport: Port
     rate_pps: int = Field(gt=0)
+    start: Duration | None = Field(default=None, description="first request; default 0s")
+    stop: Duration | None = Field(default=None, description="last request (inclusive); default: end")
+    count: int | None = Field(default=None, gt=0, description="stop after this many requests")
+    payload_size: int = Field(default=32, ge=4, le=1472, description="bytes; the first 4 carry the seq")
+    timeout: PositiveDuration | None = Field(default=None, description="reply deadline; default 1s")
+
+    @model_validator(mode="after")
+    def _window(self) -> Self:
+        if self.start is not None and self.stop is not None and self.stop < self.start:
+            raise ValueError("stop is before start")
+        return self
 
 
 class AttackSpec(_Model):
@@ -188,6 +199,8 @@ class Scenario(_Model):
         for i, flow in enumerate(self.traffic):
             if not isinstance(self.nodes.get(flow.from_), HostNode):
                 errors.append(f"traffic.{i}: 'from' must be a host, got {flow.from_!r}")
+            if flow.start is not None and flow.start >= self.duration:
+                errors.append(f"traffic.{i}: start is not before the end of the scenario")
         for flow_id, n in Counter(flow.id for flow in self.traffic).items():
             if n > 1:
                 errors.append(f"traffic: duplicate id {flow_id!r}")
