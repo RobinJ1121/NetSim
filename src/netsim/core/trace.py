@@ -20,6 +20,8 @@ class TraceKind(StrEnum):
     SERVICE_TX = "service_tx"
     FLOW_TX = "flow_tx"  # a traffic generator sent a request
     FLOW_RX = "flow_rx"  # ... and received the reply to it
+    FINDING = "finding"  # reported by an attack plugin
+    ATTACK_LOG = "attack_log"
 
 
 @dataclass(slots=True, frozen=True)
