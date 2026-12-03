@@ -1,5 +1,6 @@
 """Scenario schema (pydantic), units, loader and JSON-schema export."""
 
+from netsim.topology.build import Network, build_network
 from netsim.topology.loader import ScenarioError, load_scenario, parse_scenario, scenario_json_schema
 from netsim.topology.schema import (
     AttackSpec,
@@ -25,6 +26,7 @@ __all__ = [
     "FirewallNode",
     "HostNode",
     "LinkSpec",
+    "Network",
     "RouterNode",
     "Scenario",
     "ScenarioError",
@@ -32,6 +34,7 @@ __all__ = [
     "StaticRoute",
     "SwitchNode",
     "TrafficFlow",
+    "build_network",
     "format_bandwidth",
     "format_duration",
     "load_scenario",
