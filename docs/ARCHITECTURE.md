@@ -148,7 +148,7 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
 - ARP: Cache 60 s, Lernen nach RFC 826 (nur Nachrichten an uns oder bestehende Einträge, keine Probes), max. 3 wartende Pakete pro Ziel, 3 Requests im Abstand von 1 s, dann `drop(arp_timeout)` je Paket.
 - Host: Empfangsreihenfolge `parse_error` → `bad_checksum` → `not_for_me` (MAC) → ARP → `unsupported_ethertype` → `fragment_unsupported` → `not_for_me` (IP) → ICMP/UDP, sonst `proto_unsupported`. Geschlossener UDP-Port ⇒ ICMP Port Unreachable. Ephemere Ports deterministisch ab 49152.
 
-**Drop-Gründe bisher:** `mtu_exceeded`, `no_link`, `queue_full`, `cpu_queue_full`, `same_port`, `arp_queue_full`, `arp_timeout`, `no_route`, `bad_checksum`, `not_for_me`, `unsupported_ethertype`, `fragment_unsupported`, `proto_unsupported`. Ungültige Bytes erzeugen das eigene Event `parse_error` (mit `layer`, `offset`, `detail`).
+**Drop-Gründe bisher:** `mtu_exceeded`, `no_link`, `queue_full`, `cpu_queue_full`, `same_port`, `arp_queue_full`, `arp_timeout`, `no_route`, `bad_checksum`, `not_for_me`, `unsupported_ethertype`, `fragment_unsupported`, `proto_unsupported`, `ttl_exceeded`, `acl_deny`. Ungültige Bytes erzeugen das eigene Event `parse_error` (mit `layer`, `offset`, `detail`).
 
 **Offen:** Geräte-Crash (`device_crash`, Knoten down für `restart_time`) ist noch nicht umgesetzt; das Abfangen von Exceptions würde Programmierfehler verstecken. Geplant zusammen mit dem Fuzzer (Phase 3).
 
@@ -218,6 +218,11 @@ class RuleEngine(Protocol):
 - Fragmente: `parse_frame` parst bei Fragmenten kein L4, daher passen Regeln mit Port- oder ICMP-Kriterien nie auf Fragmente, Regeln nur mit IP-Kriterien schon. Das ist eine bewusste Evasion-Lücke (Lernziel für `fw_probe`, Phase 3).
 - `hits[(binding, rule_id)]` zählt jede Entscheidung, die Default-Action unter `rule_id=None`. Das `acl_hit`-Event emittiert das Firewall-Gerät, nicht die Engine.
 - Registrierung eigener Engines über `netsim.firewall_engines` kommt mit dem Plugin-Loader (#18).
+
+**Firewall-Gerät (`devices.Firewall`, erbt von `Router`):**
+- `in`-ACL im Fast-Path (`Node.ingress_filter`, vor der CPU-Queue); gilt auch für Pakete an die Firewall selbst. Frames mit `ParseError` werden ebenfalls schon dort verworfen (`parse_error`).
+- `out`-ACL nach der Routing-Entscheidung, nur für weitergeleitete Pakete; selbst erzeugte Pakete (ICMP-Antworten/-Fehler) werden nicht gefiltert. Geprüft wird das Eingangspaket (nur die TTL unterscheidet sich).
+- Jede gefilterte Entscheidung ⇒ `acl_hit{binding, action, rule_id?}` (`rule_id` fehlt bei der Default-Action); `deny` zusätzlich `drop(acl_deny)`. Ungefiltert (`Verdict.filtered=False`, z. B. ARP oder keine ACL) ⇒ kein Event.
 
 - **IDS (Phase 2b):** Knotentyp `ids` bzw. Tap an einem Link, im UI sichtbar und konfigurierbar. Technisch ist es zunächst ein `NullSensor` (`observe(pkt) -> []`). Das Interface steht, damit Phase 4 nur die Implementierung ergänzt.
 

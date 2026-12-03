@@ -12,6 +12,7 @@ from netsim.packets import (
     IpProto,
     IPv4,
     MacAddress,
+    ParsedPacket,
     ParseError,
     UnreachableCode,
     parse_frame,
@@ -111,7 +112,7 @@ class Router(Node):
         elif pkt.eth.dst.is_broadcast or ip.dst.is_multicast or ip.dst == _LIMITED_BROADCAST:
             self.drop("not_for_me", iface=iface)  # broadcasts are never routed
         else:
-            self._forward(port, ip, pkt.l4, pkt.eth.payload)
+            self._forward(port, pkt, ip)
 
     def _deliver(self, port: Interface, ip: IPv4, l4: ICMP | UDP | None, raw: bytes) -> None:
         if ip.is_fragment:
@@ -127,7 +128,8 @@ class Router(Node):
         else:
             self._icmp_error(port, ip, l4, ICMP.unreachable(UnreachableCode.PROTOCOL, raw))
 
-    def _forward(self, port: Interface, ip: IPv4, l4: ICMP | UDP | None, raw: bytes) -> None:
+    def _forward(self, port: Interface, pkt: ParsedPacket, ip: IPv4) -> None:
+        l4, raw = pkt.l4, pkt.eth.payload
         if ip.ttl <= 1:
             self.drop("ttl_exceeded", iface=port.name)
             self._icmp_error(port, ip, l4, ICMP.time_exceeded(raw))
@@ -137,8 +139,14 @@ class Router(Node):
             self.drop("no_route", dst=str(ip.dst))
             self._icmp_error(port, ip, l4, ICMP.unreachable(UnreachableCode.NET, raw))
             return
+        if not self._permit_out(pkt, route.iface):
+            return
         packet = replace(ip, ttl=ip.ttl - 1, checksum=None).pack()
         self.arp.send_ip(self.interfaces[route.iface], route.next_hop or ip.dst, packet)
+
+    def _permit_out(self, pkt: ParsedPacket, iface: str) -> bool:
+        """Hook before a forwarded packet leaves on ``iface`` (egress ACL of the firewall)."""
+        return True
 
     def _icmp_error(self, port: Interface, ip: IPv4, l4: ICMP | UDP | None, error: ICMP) -> None:
         """Send ``error`` back to the source, unless RFC 1812 §4.3.2.7 forbids it."""

@@ -11,13 +11,18 @@ from netsim.packets import ParsedPacket
 
 @dataclass(slots=True, frozen=True)
 class Verdict:
-    """What to do with a packet. ``rule_id`` is None if no rule decided (default action or unfiltered)."""
+    """What to do with a packet.
+
+    ``rule_id`` is None if no rule decided (default action). ``filtered=False`` means no ACL
+    applied at all (see :data:`UNFILTERED`); devices report no ``acl_hit`` for it.
+    """
 
     action: Action
     rule_id: str | None = None
+    filtered: bool = True
 
 
-UNFILTERED = Verdict(Action.PERMIT)
+UNFILTERED = Verdict(Action.PERMIT, filtered=False)
 
 
 class RuleEngine(Protocol):

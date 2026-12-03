@@ -6,7 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from helpers.strategies import frames
-from netsim.firewall import Action, Direction, Rule, StatelessAcl, Verdict, parse_binding
+from netsim.firewall import UNFILTERED, Action, Direction, Rule, StatelessAcl, Verdict, parse_binding
 from netsim.packets import (
     ARP,
     BROADCAST,
@@ -80,11 +80,11 @@ def test_first_match_table(pkt: ParsedPacket, expected: Verdict) -> None:
 def test_unbound_interfaces_and_non_ip_frames_pass() -> None:
     acl = StatelessAcl({"outside.in": rules({"id": 1, "action": "deny"})})
     pkt = udp(CLIENT, SERVER, 1, 7)
-    assert acl.evaluate(pkt, "outside", Direction.OUT) == Verdict(Action.PERMIT)
-    assert acl.evaluate(pkt, "inside", Direction.IN) == Verdict(Action.PERMIT)
+    assert acl.evaluate(pkt, "outside", Direction.OUT) == UNFILTERED
+    assert acl.evaluate(pkt, "inside", Direction.IN) == UNFILTERED
     arp = ARP(ArpOp.REQUEST, MAC_A, CLIENT, MacAddress(bytes(6)), SERVER).pack()
     arp_pkt = parse_frame(Ethernet(BROADCAST, MAC_A, EtherType.ARP, arp).pack())
-    assert acl.evaluate(arp_pkt, "outside", Direction.IN) == Verdict(Action.PERMIT)
+    assert acl.evaluate(arp_pkt, "outside", Direction.IN) == UNFILTERED
     assert acl.hits == {}  # unfiltered decisions are not counted
 
 
@@ -137,7 +137,7 @@ def test_any_frame_gets_the_first_matching_rule(raw: bytes, picks: list[int]) ->
     pkt = parse_frame(raw)
     verdict = acl.evaluate(pkt, "eth0", Direction.IN)
     if pkt.ip is None:
-        assert verdict == Verdict(Action.PERMIT)
+        assert verdict == UNFILTERED
         return
     first = next((rule for rule in chosen if rule.matches(pkt)), None)
     expected = Verdict(first.action, str(first.id)) if first else Verdict(Action.DENY)
