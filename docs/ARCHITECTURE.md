@@ -323,6 +323,8 @@ class Severity(StrEnum):
 
 ### 7.3 Beispiel-Plugin
 
+Als Builtin umgesetzt in `netsim.attacks.udp_flood` (zusätzlich `sport`, `src` und `extra="forbid"`). Im §5-Szenario mit verkürzten Zeiten (1 s Angriff) fällt die Verfügbarkeit von `web` ohne Regel 10 während des Angriffs auf ≈4 % (p95-Latenz 67 ms statt 5 ms); mit Regel 10 bleibt sie bei 100 %.
+
 ```python
 class UdpFloodParams(BaseModel):
     target: IPv4Address
