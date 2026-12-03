@@ -84,6 +84,7 @@ flowchart LR
 | `attacks` | Builtins: `udp_flood` (P1), `syn_flood`, `ddos` (P2a), `fw_probe`, `fuzzer` (P3) |
 | `analysis` | Metrik-Aggregation, Report-Builder |
 | `cli` | `netsim run`, `netsim validate`, `netsim schema`, `netsim attacks list` (Typer + Rich); `netsim ui` ab Phase 2b |
+| `run` | `run_scenario()`: ein Lauf end-to-end (Netz, Traffic, Angriffe, `Metrics`, Trace-Hash); vom CLI genutzt, später von #22 und der API |
 | `api`, `web/` | Phase 2b: FastAPI (nur `127.0.0.1`) + Svelte + Cytoscape.js; Topologie-Editor lädt und speichert die Szenario-YAML, Replay mit animierten Paketen |
 
 ## 4. Paket-Lebenszyklus
@@ -394,6 +395,12 @@ Die Metriken entstehen ausschließlich aus Trace-Events und Ground-Truth-Labels.
 - Nicht enthalten: Peak-Auslastung von Queues und Links (braucht Queue-Events), `device_crash` und automatische Findings (Phase 3).
 
 Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a), `trace.jsonl` (optional, für Replay/PCAP).
+
+**Festlegungen CLI `run` (#21):**
+- `netsim run SZENARIO [--out runs] [--trace] [--plugins plugins]` schreibt nach `<out>/<YYYYmmdd-HHMMSS>/`; existiert der Ordner schon, wird `-1`, `-2`, … angehängt. Die Uhrzeit benennt nur den Ordner, die Simulation sieht sie nie.
+- `--trace` schreibt `trace.jsonl` (Header + ein Event pro Zeile). Der Trace-Hash wird immer berechnet und ausgegeben; er entspricht dem SHA-256 der Datei ohne Header.
+- Discovery-Fehler sind bei `run` nur Warnungen. Abgebrochen wird erst, wenn das Szenario ein fehlendes Plugin braucht (`ScenarioError`, Exit 1, der Run-Ordner wird wieder gelöscht). `netsim attacks list` endet bei Discovery-Fehlern mit Exit 1.
+- Exit-Code 0 heißt „Lauf ok“, unabhängig davon, wie gut die Firewall abschneidet.
 
 **PCAP:** Da Frames echte Ethernet-Bytes mit Sim-Zeitstempel sind, ist ein PCAP-Writer (Linktype 1) ein reiner Trace-Subscriber mit ca. 50 Zeilen. Es ist keine Vorab-Architektur nötig, deshalb erst in Phase 3.
 
