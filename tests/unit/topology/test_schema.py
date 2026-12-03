@@ -1,0 +1,97 @@
+import copy
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from netsim.firewall import Action
+from netsim.topology import FirewallNode, HostNode, Scenario
+
+MVP = Path(__file__).parents[3] / "scenarios" / "mvp_dos.yaml"
+
+
+def mvp_data() -> dict[str, Any]:
+    data = yaml.safe_load(MVP.read_text())
+    assert isinstance(data, dict)
+    return data
+
+
+def problems(data: object) -> list[str]:
+    """Validation errors as ``path: message`` lines (cross checks may report several)."""
+    with pytest.raises(ValidationError) as info:
+        Scenario.model_validate(data)
+    lines = []
+    for error in info.value.errors():
+        path = ".".join(str(part) for part in error["loc"])
+        lines += [f"{path}: {line}" for line in error["msg"].removeprefix("Value error, ").splitlines()]
+    return lines
+
+
+def test_mvp_scenario() -> None:
+    scenario = Scenario.model_validate(mvp_data())
+    assert (scenario.name, scenario.seed, scenario.duration) == ("mvp-dos", 42, 20 * 10**9)
+    fw = scenario.nodes["fw1"]
+    assert isinstance(fw, FirewallNode)
+    assert [r.id for r in fw.acl["outside.in"]] == [10, 900, 901]
+    assert fw.default_action is Action.DENY
+    server = scenario.nodes["server"]
+    assert isinstance(server, HostNode)
+    assert (server.cpu_pps, server.services[0].kind) == (2000, "udp_echo")
+    assert (scenario.links[2].bandwidth, scenario.links[2].latency) == (10**9, 500_000)
+    assert scenario.traffic[0].from_ == "client"
+    assert scenario.attacks[0].params["rate_pps"] == 8000
+
+
+def _mutate(path: str, value: object) -> dict[str, Any]:
+    data = copy.deepcopy(mvp_data())
+    *parents, last = path.split("/")
+    target: Any = data
+    for key in parents:
+        target = target[int(key)] if isinstance(target, list) else target[key]
+    if isinstance(target, list):
+        target[int(last)] = value
+    else:
+        target[last] = value
+    return data
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        ("nodes/sw1/colour", "red", "nodes.sw1.switch.colour: Extra inputs are not permitted"),
+        ("nodes/sw1/type", "hub", "nodes.sw1: Input tag 'hub' found using 'type' does not match"),
+        ("nodes/client/gateway", "10.9.9.9", "gateway 10.9.9.9 is not in a connected network"),
+        ("nodes/client/ifaces/eth0", "10.0.1.66/24", "IP 10.0.1.66 is used by attacker.eth0, client.eth0"),
+        ("nodes/server/services/0/kind", "http", "unknown service kind 'http'"),
+        ("nodes/server/services/1", {"kind": "udp_echo", "port": 7}, "two services on the same port: [7]"),
+        ("nodes/fw1/acl/inside.out", [{"id": 1, "action": "deny"}] * 2, "duplicate rule ids [1]"),
+        ("nodes/fw1/acl/dmz.in", [], "ACL 'dmz.in': no interface 'dmz'"),
+        ("nodes/fw1/acl/outside.both", [], "invalid ACL binding"),
+        ("nodes/fw1/routes", [{"prefix": "0.0.0.0/0", "via": "192.0.2.1"}], "next hop 192.0.2.1 is not"),
+        ("links/0/b", "sw1.p9", "links.0: 'sw1' has no interface 'p9'"),
+        ("links/0/b", "sw9.p1", "links.0: unknown node 'sw9'"),
+        ("links/1/b", "sw1.p1", "links.1: sw1.p1 is already linked"),
+        ("links/0/latency", 1, "links.0.latency: duration must be a number with a unit"),
+        ("links/0/bandwidth", "0Mbps", "bandwidth must be greater than zero"),
+        ("duration", "0s", "duration must be greater than zero"),
+        ("traffic/0/from", "sw1", "traffic.0: 'from' must be a host, got 'sw1'"),
+        ("attacks/0/controls", ["fw1"], "attacks.0: 'controls' must name hosts, got 'fw1'"),
+        ("nodes/9bad", {"type": "switch"}, "String should match pattern"),
+    ],
+)
+def test_invalid_scenarios(path: str, value: object, message: str) -> None:
+    if path == "nodes/server/services/1":
+        data = mvp_data()
+        data["nodes"]["server"]["services"].append(value)
+    else:
+        data = _mutate(path, value)
+    found = problems(data)
+    assert any(message in line for line in found), found
+
+
+def test_cross_checks_report_every_problem() -> None:
+    data = _mutate("links/0/b", "sw9.p1")
+    data["traffic"][0]["from"] = "sw1"
+    assert len(problems(data)) == 2
