@@ -25,17 +25,17 @@ uv run netsim run scenarios/mvp_dos.yaml
 Der Lauf schreibt `runs/<timestamp>/report.json` und `report.md` (mit `--trace` zusätzlich `trace.jsonl`). Mit `--watch` startet der Lauf bei jeder Änderung des Szenarios oder eines Plugins in `plugins/` neu. `uv run netsim attacks list` zeigt alle verfügbaren Angriffe, `uv run netsim validate <datei>` prüft ein Szenario.
 
 ## Beispiel-Report
-_folgt mit Phase 1_
+Der Report des MVP-Szenarios mit Regel 10: [`docs/examples/mvp_dos_report.md`](docs/examples/mvp_dos_report.md). Die Firewall verwirft den ganzen UDP-Flood, der legitime Traffic bleibt zu 100 % verfügbar. Ohne Regel 10 fällt die Verfügbarkeit während des Angriffs auf 0,4 %.
 
 ## Eigenen Angriff schreiben
-Siehe [`docs/sdk.md`](docs/sdk.md) (folgt mit Phase 1).
+Siehe [`docs/sdk.md`](docs/sdk.md).
 
 ## Architektur
 Siehe [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Roadmap
 - [x] Phase 0 – Setup, CI
-- [ ] Phase 1 – MVP: Engine, L2–L4 (UDP), Firewall, UDP-Flood, Report, CLI
+- [x] Phase 1 – MVP: Engine, L2–L4 (UDP), Firewall, UDP-Flood, Report, CLI
 - [ ] Phase 2b – Web-UI mit Drag'n'Drop-Topologie-Editor, Replay, IDS-Platzhalter
 - [ ] Phase 2a – TCP, SYN-Flood, DDoS (100 Bots), HTML-Report
 - [ ] Phase 3 – Stateful Firewall, Firewall-Probing, Fuzzer, IPv4-Fragmente, PCAP-Export

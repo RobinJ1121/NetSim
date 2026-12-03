@@ -2,6 +2,8 @@
 
 Reihenfolge = Abhängigkeiten. Jedes Issue ≤ ~400 Zeilen Diff, mit Prüfbefehl. Abnahme der Phase: Szenario aus ARCHITECTURE §5 läuft end-to-end, Regel 10 stellt die Verfügbarkeit her, Trace-Hash deterministisch.
 
+**Stand:** Alle 19 Issues umgesetzt; die Abnahme prüft `tests/integration/test_mvp_acceptance.py` (ARCHITECTURE §5).
+
 | # | Titel | Inhalt | Akzeptanz |
 |---|---|---|---|
 | 1 | `feat(core)`: Simulator & Event-Queue | `heapq`-Queue mit Sequenz-Tie-Break, `int`-ns-Uhr, abgeleitete Seeds (SHA-256), Timer `every/after` mit absoluten Zeitpunkten | `pytest tests/unit/core` grün, Timer-Drift-Test bei 3000 pps |
