@@ -345,10 +345,12 @@ class UdpFlood(Attack[UdpFloodParams]):
 
 - `params_model` wird in `__init_subclass__` aus `__orig_bases__` der Klasse selbst gelesen; Unterklassen eines konkreten Angriffs erben es, ohne Typargument gilt `NoParams`.
 - Zeiten in der SDK-API sind Sekunden (`float`), intern `round(s · 1e9)` ns. `every(..., until=)` ist eine absolute Sim-Zeit (inklusiv). Callbacks dürfen etwas zurückgeben (`Callable[[], object]`). `close()` bricht alle Timer ab und gibt reservierte Ports frei.
+- Ein Angriff ist im halboffenen Fenster `[start, start + duration)` aktiv: Der Stopp läuft vor jedem Timer-Tick genau am Ende. Dann werden alle Timer abgebrochen, reservierte Ports freigegeben, Taps entfernt und `teardown` aufgerufen.
 - Alles, was über den Kontext gesendet wird, trägt `attack:<id>` (`id` aus dem Szenario, sonst der Plugin-Name; doppelte IDs sind ein Schemafehler). Das gilt auch für Pakete aus `on_packet`; sie bekommen dabei **keine** `cause` auf das empfangene Paket.
 - `on_packet` hängt als Tap am Host (`Host.add_tap`) und sieht jeden parsebaren Frame vor den Prüfungen des Stacks. `send_ip` nutzt `Host.send_packet` (fertiger IPv4-Header, Routing des Hosts).
 - `finding()` und `log()` erzeugen die Events `finding{attack, severity, title, detail}` bzw. `attack_log{attack, msg, …}` am ersten kontrollierten Knoten. `log`-Felder müssen `str`, `int` oder `bool` sein; `msg` ist positional-only.
 - `view: realistic | god` im Szenario; `RealisticView.node()` wirft `PermissionError` für nicht kontrollierte Knoten, `GodView.scenario` liefert das komplette Szenario.
+- `AttackRunner(network, plugins)` prüft `params` gegen das `params_model` und meldet Fehler als `ScenarioError` (`attacks.<i>.params.<feld>`); `schedule()` plant Start und Stopp aller Angriffe.
 
 ### 7.5 Discovery & Leitplanke
 
