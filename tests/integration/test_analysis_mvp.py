@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import yaml
 
-from netsim.analysis import Metrics, Report
+from netsim.analysis import Metrics, Report, render_markdown
 from netsim.core import NS_PER_SECOND
 from netsim.sdk import AttackRunner, discover_attacks
 from netsim.topology import build_network, parse_scenario
@@ -64,6 +64,14 @@ def test_report_shows_the_hits_of_rule_10(with_rule_10: Report) -> None:
     assert (rule_10.hits.legit, fw.false_positives, fw.false_negatives) == (0, 0, 0)
     assert fw.attack_denied == fw.attack_decisions == rule_10.hits.attack
     assert [r.rule_id for r in fw.unused_rules] == ["901"]
+
+
+def test_markdown_report_shows_the_hits_of_rule_10(with_rule_10: Report) -> None:
+    rule_10 = next(r for r in with_rule_10.firewall.rules if r.rule_id == "10")
+    text = render_markdown(with_rule_10)
+    assert f"| fw1 | outside.in | 10 | deny | {rule_10.hits.attack} | 0 | 0 |" in text
+    assert "- Block rate: **100.0 %**" in text
+    assert "| web | during | 1s-2s |" in text
 
 
 def test_without_rule_10_the_flood_is_a_false_negative(without_rule_10: Report) -> None:

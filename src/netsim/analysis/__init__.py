@@ -1,5 +1,6 @@
 """Metrics aggregation and report building."""
 
+from netsim.analysis.markdown import render_markdown
 from netsim.analysis.metrics import Metrics, attack_windows, label_class
 from netsim.analysis.report import (
     AttackReport,
@@ -32,4 +33,5 @@ __all__ = [
     "Window",
     "attack_windows",
     "label_class",
+    "render_markdown",
 ]
