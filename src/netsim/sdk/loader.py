@@ -1,4 +1,5 @@
-"""Plugin discovery (ARCHITECTURE §7.5): builtins, entry points and the ``plugins/`` folder.
+"""Plugin discovery (ARCHITECTURE §7.5): attacks (builtins, entry points, ``plugins/``) and
+firewall engines (builtins, entry points).
 
 Every plugin module from outside the package passes the import guard before it is imported.
 A broken plugin does not stop discovery: its problems are collected in ``PluginRegistry.errors``.
@@ -13,11 +14,13 @@ from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 from types import ModuleType
 
+from netsim.firewall import BUILTIN_ENGINES, EngineFactory
 from netsim.sdk.attack import Attack, AttackMeta
 from netsim.sdk.guard import GuardError, check_file
 from netsim.sdk.runner import AttackClass
 
 ENTRY_POINT_GROUP = "netsim.attacks"
+ENGINE_ENTRY_POINT_GROUP = "netsim.firewall_engines"
 DEFAULT_PLUGIN_DIR = Path("plugins")
 _MODULE_PREFIX = "netsim_plugin_"
 
@@ -77,19 +80,27 @@ def discover_attacks(
     return registry
 
 
-def _load_entry_point(registry: PluginRegistry, ep: EntryPoint) -> None:
+def _guarded_load(ep: EntryPoint, errors: list[str]) -> object | None:
+    """Check the entry point's module with the import guard, then load it (None on errors)."""
     source = f"entry point {ep.name!r} ({ep.value})"
     try:
         spec = importlib.util.find_spec(ep.module)
         if spec is not None and spec.origin is not None and spec.origin.endswith(".py"):
             check_file(Path(spec.origin))
-        cls = ep.load()
+        loaded: object = ep.load()
+        return loaded
     except GuardError as exc:
-        registry.errors += [f"{source}: {violation}" for violation in exc.violations]
-        return
+        errors += [f"{source}: {violation}" for violation in exc.violations]
     except Exception as exc:
-        registry.errors.append(f"{source}: import failed: {type(exc).__name__}: {exc}")
+        errors.append(f"{source}: import failed: {type(exc).__name__}: {exc}")
+    return None
+
+
+def _load_entry_point(registry: PluginRegistry, ep: EntryPoint) -> None:
+    cls = _guarded_load(ep, registry.errors)
+    if cls is None:
         return
+    source = f"entry point {ep.name!r} ({ep.value})"
     name = getattr(getattr(cls, "meta", None), "name", None)
     if name is not None and name != ep.name:
         registry.errors.append(f"{source}: entry point name must equal meta.name {name!r}")
@@ -135,3 +146,38 @@ def _import_file(path: Path) -> ModuleType:
         del sys.modules[name]
         raise
     return module
+
+
+@dataclass(slots=True)
+class EngineRegistry:
+    """Firewall engine factories by name (``engine:`` in the scenario) and discovery problems."""
+
+    factories: dict[str, EngineFactory] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+def discover_engines(*, use_entry_points: bool = True) -> EngineRegistry:
+    """Built-in engines, then entry points of group ``netsim.firewall_engines`` (first name wins).
+
+    An entry point names a factory: a callable that takes an :class:`EngineConfig` and returns a
+    :class:`RuleEngine` (a class with that ``__init__`` works too). Its module passes the
+    import guard first.
+    """
+    registry = EngineRegistry(dict(BUILTIN_ENGINES), dict.fromkeys(BUILTIN_ENGINES, "builtin"))
+    if use_entry_points:
+        for ep in sorted(entry_points(group=ENGINE_ENTRY_POINT_GROUP), key=lambda ep: ep.name):
+            factory = _guarded_load(ep, registry.errors)
+            source = f"entry point {ep.name!r} ({ep.value})"
+            if factory is None:
+                continue
+            if not callable(factory):
+                registry.errors.append(f"{source}: {factory!r} is not callable")
+            elif ep.name in registry.factories:
+                registry.errors.append(
+                    f"{source}: engine name {ep.name!r} is already used by {registry.sources[ep.name]}"
+                )
+            else:
+                registry.factories[ep.name] = factory
+                registry.sources[ep.name] = source
+    return registry

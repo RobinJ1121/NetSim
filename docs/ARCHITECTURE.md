@@ -202,7 +202,7 @@ attacks:
 
 **Festlegungen zum Format (#16):** Die Datei liegt als `scenarios/mvp_dos.yaml` im Repo.
 - **Einheiten sind Pflicht** für Zeiten (`s`, `ms`, `us`, `ns`) und Bandbreiten (`bps`, `kbps`, `Mbps`, `Gbps`, Faktor 1000). Geparst wird mit `Decimal` zu `int` ns/bps; Werte, die keine ganzen ns/bps ergeben, sind ein Fehler. Zahlen ohne Einheit (`20`) werden abgelehnt.
-- `nodes.<name>.type` wählt das Modell (`host`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl` und `default_action`.
+- `nodes.<name>.type` wählt das Modell (`host`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl`, `default_action`, `engine` und `engine_params` (§6).
 - Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
 - `traffic`: optional `start` (Default 0s), `stop` (inklusiv, Default Szenario-Ende), `count`, `payload_size` (Default 32, die ersten 4 Byte tragen die Sequenznummer) und `timeout` (Default 1s). `count: 1` sendet genau ein Paket bei `start`.
 - `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
@@ -227,7 +227,7 @@ class RuleEngine(Protocol):
 - Keine passende Regel ⇒ `default_action` mit `rule_id=None`. Interface/Richtung ohne ACL ⇒ ungefiltert (permit). Frames ohne IPv4 (ARP) werden nie gefiltert.
 - Fragmente: `parse_frame` parst bei Fragmenten kein L4, daher passen Regeln mit Port- oder ICMP-Kriterien nie auf Fragmente, Regeln nur mit IP-Kriterien schon. Das ist eine bewusste Evasion-Lücke (Lernziel für `fw_probe`, Phase 3).
 - `hits[(binding, rule_id)]` zählt jede Entscheidung, die Default-Action unter `rule_id=None`. Das `acl_hit`-Event emittiert das Firewall-Gerät, nicht die Engine.
-- Registrierung eigener Engines über `netsim.firewall_engines` kommt mit dem Plugin-Loader (#18).
+- **Eigene Engines:** Im Szenario wählt `engine: <name>` (Default `stateless_acl`) eine Engine-Factory, `engine_params` gehen an sie. Eine Factory nimmt eine `EngineConfig(acl, default_action, params)` und liefert eine `RuleEngine` (eine Klasse mit diesem `__init__` reicht). Quellen: `firewall.BUILTIN_ENGINES` und die Entry-Point-Gruppe `netsim.firewall_engines` (`sdk.discover_engines`, mit Import-Guard; erster Name gewinnt). `build_network(..., engines=)` meldet unbekannte Engines, ungültige `engine_params` und Rückgaben ohne `evaluate` als `ScenarioError` (`nodes.<fw>.engine[_params…]`). `stateless_acl` lehnt `engine_params` ab.
 
 **Firewall-Gerät (`devices.Firewall`, erbt von `Router`):**
 - `in`-ACL im Fast-Path (`Node.ingress_filter`, vor der CPU-Queue); gilt auch für Pakete an die Firewall selbst. Frames mit `ParseError` werden ebenfalls schon dort verworfen (`parse_error`).

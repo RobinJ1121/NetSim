@@ -98,6 +98,50 @@ attacks:
 
 Kaputte Plugins halten die Suche nicht auf: Fehler landen in `PluginRegistry.errors`. `params` werden beim Laden des Szenarios gegen das `params_model` geprüft (`attacks.<i>.params.<feld>: …`).
 
+## Eigene Firewall-Engines
+
+Neben Angriffen lassen sich auch Firewall-Entscheider austauschen (z. B. Rate-Limit, Geo-Blocklist). Eine Engine ist jede Klasse mit `evaluate(pkt, iface, direction) -> Verdict`; erzeugt wird sie von einer Factory, die eine `EngineConfig` bekommt (`acl`, `default_action` und die `engine_params` aus dem Szenario):
+
+```python
+from pydantic import BaseModel
+
+from netsim.firewall import UNFILTERED, Action, Direction, EngineConfig, Verdict
+from netsim.packets import ParsedPacket
+
+
+class RateLimitParams(BaseModel):
+    max_per_source: int
+
+
+class RateLimit:
+    def __init__(self, config: EngineConfig) -> None:  # die Klasse ist ihre eigene Factory
+        self.limit = RateLimitParams.model_validate(config.params).max_per_source
+        self.seen: dict[str, int] = {}
+
+    def evaluate(self, pkt: ParsedPacket, iface: str, direction: Direction) -> Verdict:
+        if pkt.ip is None or direction is not Direction.IN:
+            return UNFILTERED
+        count = self.seen[str(pkt.ip.src)] = self.seen.get(str(pkt.ip.src), 0) + 1
+        return Verdict(Action.DENY, "rate_limit") if count > self.limit else Verdict(Action.PERMIT, "rate_limit")
+```
+
+Registrierung über die Entry-Point-Gruppe `netsim.firewall_engines` (der Name ist der Wert für `engine:`):
+
+```toml
+[project.entry-points."netsim.firewall_engines"]
+rate_limit = "my_engines.rate:RateLimit"
+```
+
+```yaml
+fw1:
+  type: firewall
+  ifaces: {outside: 10.0.1.1/24, inside: 10.0.2.1/24}
+  engine: rate_limit
+  engine_params: {max_per_source: 100}
+```
+
+Auch Engine-Module laufen durch den Import-Guard. `UNFILTERED` heißt „keine Regel zuständig“ (kein `acl_hit`-Event); jede andere Entscheidung erscheint als `acl_hit` mit der `rule_id` aus dem `Verdict`.
+
 ## Regeln
 
 - **Keine echte Netzwerk-I/O, keine Prozesse, kein nativer Code.** Der Import-Guard prüft jedes Plugin vor dem Import und lehnt z. B. `socket`, `ssl`, `http`, `urllib`, `requests`, `scapy`, `subprocess`, `asyncio`, `ctypes` und `os.system` ab. Er ist ein Schutz vor Versehen, keine Sicherheitsgrenze.
