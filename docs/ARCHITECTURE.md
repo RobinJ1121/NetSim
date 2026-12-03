@@ -356,7 +356,7 @@ class UdpFlood(Attack[UdpFloodParams]):
 
 - **Discovery:** Builtins + Entry-Point-Gruppe `netsim.attacks` + Ordner `plugins/` (ein Modul pro Angriff).
 - **Hot-Reload:** `netsim run --watch` lädt geänderte Plugins vor dem nächsten Lauf neu. Läufe sind kurz und deterministisch, ein Reload im laufenden Lauf ist daher unnötig.
-- **Import-Guard:** Der AST des Plugins wird vor dem Import geprüft. Bei `socket`, `scapy`, `subprocess`, `ctypes`, `requests`, `urllib`, `http.client`, `os.system` usw. wird das Laden mit Begründung verweigert.
+- **Import-Guard (`sdk.guard`):** Der AST des Plugins wird vor dem Import geprüft. Abgelehnt werden Importe von `asyncio`, `ctypes`, `http`, `httpx`, `multiprocessing`, `requests`, `scapy`, `socket`, `socketserver`, `ssl`, `subprocess`, `urllib` (inkl. Untermodulen), `os.system`/`os.popen`/`os.fork`/`os.exec*`/`os.spawn*` (als Import oder Attribut) sowie `__import__()`/`import_module()` mit verbotenem oder nicht-literalem Namen. Alle Verstöße werden mit Datei und Zeile gemeldet (`GuardError`).
   - Ausdrücklich **keine Security-Grenze**, sondern ein Schutz vor Versehen: Plugins laufen im selben Python-Prozess.
 - **Enforcement im eigenen Code** (ab Phase 0):
   - ruff `TID251` (banned-api) verbietet in `src/` und `plugins/` die Module `socket`, `ssl`, `subprocess`, `scapy`, `requests`, `httpx`, `urllib.request`, `http.client`, `ctypes` und `os.system`.
