@@ -115,7 +115,7 @@ sequenceDiagram
   end
 ```
 
-Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
+Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
 
 Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur durch Link-Bandbreite und Egress-Queues begrenzt. Router, Firewalls und Hosts haben eine CPU-Queue; Default-`cpu_pps` pro Gerätetyp: Host 2 000, Router 50 000, Firewall 50 000 (im Szenario überschreibbar).
 
@@ -204,7 +204,8 @@ attacks:
 - **Einheiten sind Pflicht** für Zeiten (`s`, `ms`, `us`, `ns`) und Bandbreiten (`bps`, `kbps`, `Mbps`, `Gbps`, Faktor 1000). Geparst wird mit `Decimal` zu `int` ns/bps; Werte, die keine ganzen ns/bps ergeben, sind ein Fehler. Zahlen ohne Einheit (`20`) werden abgelehnt.
 - `nodes.<name>.type` wählt das Modell (`host`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl` und `default_action`.
 - Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
-- `traffic` und `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
+- `traffic`: optional `start` (Default 0s), `stop` (inklusiv, Default Szenario-Ende), `count`, `payload_size` (Default 32, die ersten 4 Byte tragen die Sequenznummer) und `timeout` (Default 1s). `count: 1` sendet genau ein Paket bei `start`.
+- `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
 - `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
 
 ## 6. Firewall
@@ -361,6 +362,8 @@ Die Metriken entstehen ausschließlich aus Trace-Events und Ground-Truth-Labels.
 | **Firewall** | Hits pro Regel, ungenutzte Regeln, **False Positives** (legit geblockt), **False Negatives** (Angriff durchgelassen), Blockquote |
 | **Ressourcen** | Peak-Auslastung von Queues und Links, Crash-Events |
 | **Findings** | aus Plugins (Severity, Titel, Detail) + automatisch (z. B. `device_crash`) |
+
+**Legitimer Traffic (`traffic`, #17):** Ein `FlowGenerator` sendet Request `k` bei `start + k/rate_pps` und meldet `flow_tx{flow, seq, timeout_ns}` (auch wenn das Senden scheitert) sowie für die erste passende Antwort `flow_rx{flow, seq, rtt_ns}`. `FlowStats` wertet nur diese Events aus: *beantwortet* (RTT ≤ Timeout), *verspätet* (RTT > Timeout), *verloren* (keine Antwort, Timeout abgelaufen), *offen* (Timeout noch nicht abgelaufen). Verfügbarkeit = beantwortet / (gesendet − offen); Latenz p50/p95 per Nearest-Rank in ganzen ns. Zeitfenster (`start_ns`, `end_ns`) liefern vor/während/nach.
 
 Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a), `trace.jsonl` (optional, für Replay/PCAP).
 
