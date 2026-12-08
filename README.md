@@ -1,6 +1,6 @@
 # NetSim
 
-> Packet-Tracer-artiger Netzwerk-Simulator mit integriertem Angriffs-SDK – zum Lernen von Netzwerksicherheit, Red-/Blue-Team-Mechaniken und Firewall-Design.
+> Packet-Tracer-artiger Netzwerk-Simulator: Netze per Drag'n'Drop aufbauen und die Kommunikation Schritt für Schritt nachvollziehen (in Arbeit) – dazu ein Angriffs-SDK zum Lernen von Netzwerksicherheit und Firewall-Design.
 
 [![CI](https://github.com/RobinJ1121/NetSim/actions/workflows/ci.yml/badge.svg)](https://github.com/RobinJ1121/NetSim/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -36,8 +36,9 @@ Siehe [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ## Roadmap
 - [x] Phase 0 – Setup, CI
 - [x] Phase 1 – MVP: Engine, L2–L4 (UDP), Firewall, UDP-Flood, Report, CLI
-- [ ] Phase 2b – Web-UI mit Drag'n'Drop-Topologie-Editor, Replay, IDS-Platzhalter
-- [ ] Phase 2a – TCP, SYN-Flood, DDoS (100 Bots), HTML-Report
+- [ ] Phase 2b – Interaktiver Designer: Drag'n'Drop-Editor (PC, Server, Hub, Switch, Router, Firewall), Schritt-Modus mit Paketweg und Geräte-Tabellen
+- [ ] Phase 2c – Netzwerk-Grundlagen ausbauen (Kandidaten: DHCP, DNS, Paket-Inspektor)
+- [ ] Phase 2a – TCP, SYN-Flood, DDoS (100 Bots), HTML-Report, Angriffe im Editor, IDS-Platzhalter
 - [ ] Phase 3 – Stateful Firewall, Firewall-Probing, Fuzzer, IPv4-Fragmente, PCAP-Export
 - [ ] Phase 4 – IDS, NAT, VLAN, L2-Angriffe, IPv6
 

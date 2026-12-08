@@ -1,9 +1,10 @@
-# NetSim – Architektur (v0.4)
+# NetSim – Architektur (v0.5)
 
 > Projektname **NetSim** (Python-Paket `netsim`, Repo `RobinJ1121/NetSim`). Lizenz: MIT.
 > v0.2 (2026-12-01): Review eingearbeitet – ACL-Fast-Path, Determinismus-Regeln, Label-Propagation, Performance-Budget, MTU/Fragmente/Checksummen, SDK-Typing, Sandbox-Enforcement im eigenen Code, Phase 2 geteilt.
 > v0.3 (2026-12-01): Phase 2b (Web-UI mit Topologie-Editor) kommt vor 2a, JSON-Schema-Export in Phase 1 (ADR 0002).
 > v0.4 (2026-12-02): Festlegungen aus der Umsetzung von #4–#11 nachgetragen (§4.1, §4.2).
+> v0.5 (2026-12-08): Interaktiver Designer mit Schritt-Modus zuerst, Phase 2c, Hub, PC/Server, Layout `pos`, Tabellen-Events (ADR 0003).
 
 ## 1. Leitprinzipien
 
@@ -19,10 +20,10 @@
 
 | Layer | Phase 1 (MVP) | Später |
 |---|---|---|
-| L2 | Ethernet II, MAC-Learning-Switch, ARP | VLAN (802.1Q), MAC-Flooding/ARP-Spoofing als Angriffe |
+| L2 | Ethernet II, MAC-Learning-Switch, ARP | Hub als Repeater ohne Kollisionsmodell (2b), VLAN (802.1Q), MAC-Flooding/ARP-Spoofing als Angriffe |
 | L3 | IPv4, statisches Routing (Longest Prefix Match), TTL, ICMP Echo/Unreachable/Time-Exceeded | NAT, IPv6, OSPF-light |
 | L4 | UDP | TCP-Zustandsmaschine mit SYN-Backlog (Phase 2a) |
-| L7 | Abstrakte Services: `udp_echo` | HTTP-artiger Request/Response-Service mit eigenem Parser (Fuzz-Ziel) |
+| L7 | Abstrakte Services: `udp_echo` | DHCP, DNS (Kandidaten 2c); HTTP-artiger Request/Response-Service mit eigenem Parser (Fuzz-Ziel) |
 
 **Ressourcenmodell (Grundlage für DoS):**
 - **Link:** Bandbreite (bps) + Latenz; Sendeverzögerung = `len·8/bw`; Egress-Queue (Drop-Tail, N Pakete). Damit ist Link-Sättigung möglich.
@@ -63,7 +64,7 @@ flowchart LR
   CORE -- TraceEvents --> BUS[core.EventBus]
   BUS --> MET[analysis.Metrics]
   BUS --> LOG[JSONL-Trace]
-  BUS -.Phase 2b.-> WEB[api + Web-UI<br/>Editor, Replay]
+  BUS -.Phase 2b.-> WEB[replay + api + Web-UI<br/>Editor, Schritt-Modus]
   WEB -.speichert.-> TOPO
   BUS -.Phase 3.-> PCAP[PCAP-Writer]
   MET --> REP[analysis.Report<br/>JSON + Markdown/HTML]
@@ -74,18 +75,19 @@ flowchart LR
 | `core` | `Simulator` (heapq-Event-Queue, Tie-Break über Sequenzzähler), `EventBus`, `TraceEvent`-Typen, abgeleitete Seeds |
 | `packets` | Header-Dataclasses (`Ethernet`, `ARP`, `IPv4`, `ICMP`, `UDP`, später `TCP`) mit `pack() -> bytes` / `unpack(bytes)`, Checksummen. Ungültige Eingaben erzeugen **ausschließlich** `ParseError(layer, offset, reason)`. |
 | `net` | `Interface` (MAC, IP/Prefix, Egress-Queue), `Link` (Full-Duplex, bw, Latenz) |
-| `devices` | `Node`-Basis (CPU-Queue, Interfaces), `Host`, `Switch`, `Router`, `Firewall`, `IDS` (Phase 2b: nur visuell, `NullSensor`) |
+| `devices` | `Node`-Basis (CPU-Queue, Interfaces), `Host`, `Switch`, `Router`, `Firewall`; ab 2b `Hub`; `IDS` (Phase 2a: nur visuell, `NullSensor`) |
 | `stack` | ARP-Cache + Pending-Queue, IPv4-Forwarding/Delivery, ICMP, UDP-Sockets, später TCP |
 | `services` | `Service`-Basis (Port → Handler), `udp_echo` |
 | `firewall` | `Rule`-Modell, `RuleEngine`-Protokoll, `StatelessAcl` (First-Match, Implicit Deny), Hit-Counter |
 | `traffic` | Legitime Flows (Rate, Ziel, Port) inkl. Antwortmessung, Basis für „Verfügbarkeit“ |
-| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen), JSON-Schema-Export für die UI |
+| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen), JSON-Schema-Export für die UI; ab 2b Layout `pos` und Nutzeraktionen |
 | `sdk` | `Attack`-Basisklasse, `AttackContext`, `NetworkView`, Plugin-Loader, Import-Guard |
 | `attacks` | Builtins: `udp_flood` (P1), `syn_flood`, `ddos` (P2a), `fw_probe`, `fuzzer` (P3) |
 | `analysis` | Metrik-Aggregation, Report-Builder |
 | `cli` | `netsim run`, `netsim validate`, `netsim schema`, `netsim attacks list` (Typer + Rich); `netsim ui` ab Phase 2b |
 | `run` | `run_scenario()`: ein Lauf end-to-end (Netz, Traffic, Angriffe, `Metrics`, Trace-Hash); vom CLI genutzt, später von #22 und der API |
-| `api`, `web/` | Phase 2b: FastAPI (nur `127.0.0.1`) + Svelte + Cytoscape.js; Topologie-Editor lädt und speichert die Szenario-YAML, Replay mit animierten Paketen |
+| `replay` | Phase 2b: liest einen aufgezeichneten Trace und rekonstruiert Paketwege (`cause`-Kette) und Tabellenzustände (ARP, MAC) zu einem Event-Index; reine Python-Logik, von der API genutzt (ADR 0003) |
+| `api`, `web/` | Phase 2b: FastAPI (nur `127.0.0.1`) + Svelte + Cytoscape.js; Topologie-Editor lädt und speichert die Szenario-YAML, Schritt-Modus mit animierten Paketen und Geräte-Tabellen. Die UI wird gemeinsam entworfen. |
 
 ## 4. Paket-Lebenszyklus
 
@@ -116,7 +118,7 @@ sequenceDiagram
   end
 ```
 
-Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
+Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`; ab 2b `arp_update`, `mac_update`, §4.3) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
 
 Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur durch Link-Bandbreite und Egress-Queues begrenzt. Router, Firewalls und Hosts haben eine CPU-Queue; Default-`cpu_pps` pro Gerätetyp: Host 2 000, Router 50 000, Firewall 50 000 (im Szenario überschreibbar).
 
@@ -154,6 +156,14 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
 **Services:** `Service.install(host)` bindet einen UDP-Port; Unterklassen implementieren nur `handle(src, sport, payload) -> bytes | None` (TCP-Services ab Phase 2a). `service_rx` bei jedem Datagramm, `service_tx` nur, wenn eine Antwort wirklich gesendet wurde; Felder `service, port, peer, sport, size`, Label vom Request. Keine eigene Bearbeitungszeit, die CPU-Queue des Hosts deckt das ab. Registry `services.SERVICES` (`kind` → Klasse) für den Loader.
 
 **Offen:** Geräte-Crash (`device_crash`, Knoten down für `restart_time`) ist noch nicht umgesetzt; das Abfangen von Exceptions würde Programmierfehler verstecken. Geplant zusammen mit dem Fuzzer (Phase 3).
+
+### 4.3 Schritt-Modus und Tabellen-Events (Phase 2b, geplant)
+
+- **Aufzeichnen statt live (ADR 0003):** Ein Lauf wird vollständig simuliert, die UI navigiert im Trace vor und zurück. Jede Änderung an Topologie oder Konfiguration simuliert neu von vorn. Nutzeraktionen (z. B. Ping) stehen mit Sim-Zeitpunkt im Szenario, damit der Trace-Hash deterministisch bleibt.
+- **Tabellen-Events:** Geräte melden Änderungen dynamischer Tabellen als `arp_update` (ARP-Cache: Eintrag neu, aktualisiert, abgelaufen) und `mac_update` (MAC-Tabelle: gelernt, Port gewechselt, gealtert). `replay` baut daraus den Zustand zu jedem Event-Index nach. Die genauen Felder legt das Issue fest.
+- **Statische Konfiguration** (Routing-Tabelle inkl. direkt verbundener Netze) kommt nicht in den Trace; das Backend liest sie aus dem gebauten Netz.
+- **Trace-Format Version 2:** Die neuen Events ändern den Trace und damit den festgeschriebenen Hash (§5). Hash und Format-Version werden im selben PR aktualisiert und begründet.
+- **Hub:** Repeater ohne MAC-Learning und ohne CPU-Queue; jeder Frame geht an alle anderen Ports mit Link. Kein Kollisionsmodell (CSMA/CD) in 2b.
 
 ## 5. Topologie-/Szenario-Format (Beispiel MVP)
 
@@ -214,6 +224,11 @@ attacks:
 - `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
 - `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
 
+**Geplant für Phase 2b (ADR 0003):**
+- Optionales Feld `pos: {x, y}` (ganze Zahlen) an jedem Knoten. Die Engine ignoriert es, es beeinflusst den Trace nicht.
+- Knotentypen `pc` und `server` (beide als `Host` gebaut, `host` bleibt gültig) und `hub` mit `ports: N` wie beim Switch.
+- Nutzeraktionen mit Sim-Zeitpunkt (z. B. Ping von einem Host an eine IP); das Format legt das Engine-Issue zu #40 fest.
+
 ## 6. Firewall
 
 - **Regel:** `id, action (permit|deny), proto (any|icmp|udp|tcp), src/dst (CIDR), sport/dport (Port oder Range), icmp_type?, comment`.
@@ -240,7 +255,7 @@ class RuleEngine(Protocol):
 - `out`-ACL nach der Routing-Entscheidung, nur für weitergeleitete Pakete; selbst erzeugte Pakete (ICMP-Antworten/-Fehler) werden nicht gefiltert. Geprüft wird das Eingangspaket (nur die TTL unterscheidet sich).
 - Jede gefilterte Entscheidung ⇒ `acl_hit{binding, action, rule_id?}` (`rule_id` fehlt bei der Default-Action); `deny` zusätzlich `drop(acl_deny)`. Ungefiltert (`Verdict.filtered=False`, z. B. ARP oder keine ACL) ⇒ kein Event.
 
-- **IDS (Phase 2b):** Knotentyp `ids` bzw. Tap an einem Link, im UI sichtbar und konfigurierbar. Technisch ist es zunächst ein `NullSensor` (`observe(pkt) -> []`). Das Interface steht, damit Phase 4 nur die Implementierung ergänzt.
+- **IDS (Phase 2a, ADR 0003):** Knotentyp `ids` bzw. Tap an einem Link, im UI sichtbar und konfigurierbar. Technisch ist es zunächst ein `NullSensor` (`observe(pkt) -> []`). Das Interface steht, damit Phase 4 nur die Implementierung ergänzt.
 
 ## 7. Angriffs-SDK (Plugin-Contract)
 
@@ -415,14 +430,15 @@ Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a),
 
 ## 9. Phasenplan
 
-Reihenfolge: 0 → 1 → **2b → 2a** → 3 → 4 (ADR 0002). Die Bezeichnungen bleiben, damit Verweise gültig sind.
+Reihenfolge: 0 → 1 → **2b → 2c → 2a** → 3 → 4 (ADR 0002, ADR 0003). Die Bezeichnungen bleiben, damit Verweise gültig sind.
 
 | Phase | Inhalt | Abnahme |
 |---|---|---|
 | **0 – Setup** | Repo, Tooling, CI, CLAUDE.md, Skelett | CI grün auf leerem Paket |
 | **1 – MVP** | core, packets (Eth/ARP/IPv4/ICMP/UDP), net, Host/Switch/Router/Firewall, stateless ACL, Loader, Traffic-Generator, CPU-Modell, SDK v0 + Guard, `udp_flood`, Report JSON/MD, CLI | Szenario §5 läuft end-to-end; Regel 10 stellt Verfügbarkeit her; Trace-Hash deterministisch (**erledigt**, #22) |
-| **2b – Web-UI & Editor** | FastAPI + Web-UI: Topologie-Editor (Geräte-Palette, Drag'n'Drop, Kabel zwischen Ports, Eigenschaften-Panel für IP/Gateway/ACL, Speichern als YAML), „Simulation starten“, Replay mit animierten Paketen, IDS-Platzhalter (visuell) | §5-Szenario im Editor bauen, speichern, starten und im Replay ansehen |
-| **2a – TCP & DDoS** | TCP + SYN-Backlog, `syn_flood`, `ddos` (100 Bots), HTML-Report | DDoS mit 100 Bots < 30 s Laufzeit |
+| **2b – Interaktiver Designer** | Engine: Layout `pos`, Knotentypen `pc`/`server`/`hub`, Tabellen-Events, Nutzeraktion Ping, `replay`. FastAPI + Web-UI: Topologie-Editor (Geräte-Palette, Drag'n'Drop, Kabel zwischen Ports, Eigenschaften-Panel, Speichern als YAML), Schritt-Modus mit animiertem Paketweg und Geräte-Tabellen | Topologie mit PCs, Hub, Switch, Router und Server im Editor bauen, Ping senden, Schritt für Schritt inkl. ARP nachvollziehen, ARP-/MAC-Tabellen je Schritt ansehen |
+| **2c – Netzwerk-Grundlagen** | Kandidaten: DHCP, DNS, Paket-Inspektor pro Schicht, Ereignisliste | Umfang nach 2b |
+| **2a – TCP & DDoS** | TCP + SYN-Backlog, `syn_flood`, `ddos` (100 Bots), HTML-Report, Angriffe im Editor, IDS-Platzhalter (visuell), Peak-Auslastung von Queues/Links (#54) | DDoS mit 100 Bots < 30 s Laufzeit |
 | **3 – Red-Team-Tiefe** | Stateful Firewall (Conntrack), `fw_probe` (Regel-Lücken systematisch testen) + statische ACL-Analyse (Shadowed/Redundant Rules), `fuzzer` (Mutationsstrategien über `send_raw`), IPv4-Fragmentierung/Reassembly, PCAP-Export | Fuzzer findet absichtlich eingebauten Parser-Bug in Demo-Service |
 | **4 – Blue-Team** | IDS (Schwellen + Signaturen), NAT, VLAN, ARP-Spoofing, MAC-Flooding, IPv6 | Report enthält „erkannt“-Spalte |
 
@@ -441,7 +457,7 @@ netsim/
 │   ├── sdk.md                # Angriffe schreiben (Tutorial + API-Referenz)
 │   └── adr/                  # Architecture Decision Records, 1 Datei pro Entscheidung
 ├── src/netsim/
-│   ├── core/  packets/  net/  devices/  stack/  services/
+│   ├── core/  packets/  net/  devices/  stack/  services/  replay/
 │   ├── firewall/  traffic/  topology/  sdk/  attacks/  analysis/
 │   ├── api/                  # Phase 2b
 │   └── cli.py
