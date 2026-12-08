@@ -74,7 +74,7 @@ def _mutate(path: str, value: object) -> dict[str, Any]:
     ("path", "value", "message"),
     [
         ("nodes/sw1/colour", "red", "nodes.sw1.switch.colour: Extra inputs are not permitted"),
-        ("nodes/sw1/type", "hub", "nodes.sw1: Input tag 'hub' found using 'type' does not match"),
+        ("nodes/sw1/type", "modem", "nodes.sw1: Input tag 'modem' found using 'type' does not match"),
         ("nodes/client/gateway", "10.9.9.9", "gateway 10.9.9.9 is not in a connected network"),
         ("nodes/client/ifaces/eth0", "10.0.1.66/24", "IP 10.0.1.66 is used by attacker.eth0, client.eth0"),
         ("nodes/server/services/0/kind", "http", "unknown service kind 'http'"),
