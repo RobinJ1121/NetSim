@@ -3,6 +3,8 @@
 from netsim.topology.build import Network, build_network
 from netsim.topology.loader import ScenarioError, load_scenario, parse_scenario, scenario_json_schema
 from netsim.topology.schema import (
+    MAX_RUN_EVENTS,
+    MAX_RUN_NS,
     ActionSpec,
     AttackSpec,
     FirewallNode,
@@ -26,6 +28,8 @@ from netsim.topology.units import (
 )
 
 __all__ = [
+    "MAX_RUN_EVENTS",
+    "MAX_RUN_NS",
     "ActionSpec",
     "AttackSpec",
     "FirewallNode",

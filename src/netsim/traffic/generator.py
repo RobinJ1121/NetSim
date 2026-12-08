@@ -19,7 +19,7 @@ class FlowGenerator:
     carry the label ``legit:<flow id>``; replies inherit it.
     """
 
-    def __init__(self, host: Host, spec: TrafficFlow, *, stop_ns: int) -> None:
+    def __init__(self, host: Host, spec: TrafficFlow, *, stop_ns: int | None) -> None:
         self.host = host
         self.spec = spec
         self.label = f"legit:{spec.id}"
@@ -66,7 +66,7 @@ class FlowGenerator:
 
 
 def attach_traffic(network: Network) -> dict[str, FlowGenerator]:
-    """Create and start a generator for every flow of the scenario (default stop: its end)."""
+    """Create and start a generator for every flow of the scenario (default stop: its end, else none)."""
     flows = {}
     for spec in network.scenario.traffic:
         flow = FlowGenerator(network.host(spec.from_), spec, stop_ns=network.scenario.duration)

@@ -123,7 +123,8 @@ class Finding(_Model):
 class Report(_Model):
     scenario: str
     seed: int
-    duration_ns: int
+    duration_ns: int | None
+    """None: no ``duration``, the run lasted until no events were pending (or a cap)."""
     now_ns: int
     god_view: bool
     """True if any attack ran with ``view: god`` (full topology and ACLs)."""

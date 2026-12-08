@@ -42,12 +42,12 @@ def label_class(label: str | None) -> LabelClass:
 def attack_windows(scenario: Scenario) -> list[Window]:
     """before / during / after the attacks, or one ``total`` window if there are none.
 
-    ``during`` is ``[earliest start, latest end)``, the end clipped to the scenario duration.
+    ``during`` is ``[earliest start, latest end)``, the end clipped to ``Scenario.end_ns``.
     """
     if not scenario.attacks:
         return [Window(name="total", start_ns=0, end_ns=None)]
     start = min(a.start for a in scenario.attacks)
-    end = min(max(a.start + a.duration for a in scenario.attacks), scenario.duration)
+    end = min(max(a.start + a.duration for a in scenario.attacks), scenario.end_ns)
     return [
         Window(name="before", start_ns=0, end_ns=start),
         Window(name="during", start_ns=start, end_ns=end),
@@ -210,7 +210,7 @@ class Metrics:
                     plugin=spec.plugin,
                     view=spec.view,
                     start_ns=spec.start,
-                    end_ns=min(spec.start + spec.duration, self.scenario.duration),
+                    end_ns=min(spec.start + spec.duration, self.scenario.end_ns),
                     sent=self._attack_sent[aid],
                     delivered=self._attack_delivered[aid],
                     drops=[

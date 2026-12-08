@@ -44,12 +44,16 @@ def _header(report: Report) -> str:
     lines = [
         f"# NetSim report: {_cell(report.scenario)}",
         "",
-        f"Seed {report.seed} · duration {format_duration(report.duration_ns)}"
+        f"Seed {report.seed} · duration {_duration(report.duration_ns)}"
         f" · evaluated at {format_duration(report.now_ns)}",
     ]
     if report.god_view:
         lines += ["", "> **God view:** at least one attack saw the full topology and ACLs."]
     return "\n".join(lines)
+
+
+def _duration(ns: int | None) -> str:
+    return "none (until idle)" if ns is None else format_duration(ns)
 
 
 def _flows(report: Report) -> str:
