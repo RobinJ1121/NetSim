@@ -153,8 +153,7 @@ def _summary(result: RunResult, run_dir: Path) -> None:
         f"[green]✓[/] {escape(report.scenario)}: {format_duration(report.now_ns)} simulated, "
         f"{result.events} events, trace sha256 {result.trace_hash}"
     )
-    if result.cap is not None:
-        console.print(f"[yellow]![/] no duration set: stopped at the cap of {_cap(result.cap)}")
+    _cap_hint(result)
     for attack in report.attacks:
         console.print(
             f"  attack {escape(attack.id)} ({escape(attack.plugin)}): "
@@ -184,10 +183,14 @@ def validate(scenario: Annotated[Path, typer.Argument(help="Path to a scenario Y
     )
 
 
-def _cap(cap: str) -> str:
-    if cap == "time":
-        return f"{format_duration(MAX_RUN_NS)} sim time"
-    return f"{MAX_RUN_EVENTS:,} simulator events"
+def _cap_hint(result: RunResult) -> None:
+    if result.cap is None:
+        return
+    if result.cap == "time":
+        limit = f"{format_duration(MAX_RUN_NS)} sim time"
+    else:
+        limit = f"{MAX_RUN_EVENTS:,} simulator events"
+    console.print(f"[yellow]![/] no duration set: stopped at the cap of {limit}")
 
 
 def _duration(ns: int | None) -> str:
@@ -214,7 +217,7 @@ def trace_action(
         raise typer.Exit(code=1)
     tracer = PathTracer(action)
     try:
-        run_scenario(
+        result = run_scenario(
             spec,
             discover_attacks((plugins,)).attacks,
             engines=discover_engines().factories,
@@ -231,6 +234,7 @@ def trace_action(
         ids = (str(event.trace_id), "" if event.cause is None else str(event.cause))
         table.add_row(*(escape(c) for c in (*cells, *ids, describe(event))))
     console.print(table)
+    _cap_hint(result)
 
 
 @app.command()

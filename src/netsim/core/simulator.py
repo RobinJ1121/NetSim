@@ -141,7 +141,8 @@ class Simulator:
 
         Returns which limit stopped the run while live events were still pending, or None if
         the queue ran empty. Unlike :meth:`run`, an empty queue leaves the clock at the last
-        event; only the time limit advances it to ``until_ns``.
+        event; only the time limit advances it to ``until_ns``. A :meth:`stop` from a callback
+        while events are pending also counts as ``"events"``.
         """
         self._loop(until_ns, max_events)
         next_ns = self._next_live_ns()
