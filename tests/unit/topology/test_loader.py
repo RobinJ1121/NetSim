@@ -80,3 +80,22 @@ def test_cli_schema(tmp_path: Path) -> None:
     target = tmp_path / "scenario.schema.json"
     assert runner.invoke(app, ["schema", "-o", str(target)]).exit_code == 0
     assert target.read_text() == printed.output
+
+
+def test_exported_json_schema_has_pos_on_every_node_type() -> None:
+    schema = scenario_json_schema()
+    defs = schema["$defs"]
+    (node_union,) = schema["properties"]["nodes"]["patternProperties"].values()
+    refs = node_union["discriminator"]["mapping"]
+    assert {"host", "switch", "router", "firewall"} <= refs.keys()
+    for ref in refs.values():
+        node = defs[ref.removeprefix("#/$defs/")]
+        assert node["properties"]["pos"]["anyOf"][0] == {"$ref": "#/$defs/Pos"}, node["title"]
+    assert defs["Pos"]["required"] == ["x", "y"]
+    assert defs["Pos"]["additionalProperties"] is False
+    validator = jsonschema.Draft202012Validator(schema)
+    data = mvp_data()
+    data["nodes"]["sw1"]["pos"] = {"x": -3, "y": 7}  # type: ignore[index]
+    validator.validate(data)
+    data["nodes"]["sw1"]["pos"] = {"x": 1.5, "y": 7}  # type: ignore[index]
+    assert len(list(validator.iter_errors(data))) == 1

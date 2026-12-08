@@ -37,7 +37,18 @@ class ServiceSpec(_Model):
         return kind
 
 
-class _IpNode(_Model):
+class Pos(_Model):
+    """Editor layout position of a node; the engine ignores it."""
+
+    x: int = Field(strict=True)
+    y: int = Field(strict=True)
+
+
+class _Node(_Model):
+    pos: Pos | None = Field(default=None, description="editor layout, ignored by the engine")
+
+
+class _IpNode(_Node):
     ifaces: dict[Name, IPv4Interface] = Field(min_length=1)
     cpu_pps: int | None = Field(default=None, gt=0, description="CPU budget; default per device type")
 
@@ -62,7 +73,7 @@ class HostNode(_IpNode):
         return self
 
 
-class SwitchNode(_Model):
+class SwitchNode(_Node):
     type: Literal["switch"]
     ports: int = Field(default=4, ge=1, le=1024)
 
