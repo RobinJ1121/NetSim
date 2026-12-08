@@ -5,7 +5,7 @@ from functools import partial
 from ipaddress import IPv4Address
 from typing import TYPE_CHECKING
 
-from netsim.core import NS_PER_SECOND, TimerHandle
+from netsim.core import NS_PER_SECOND, TimerHandle, TraceKind, TraceValue
 from netsim.net import CauseToken, Interface
 from netsim.packets import ARP, BROADCAST, ArpOp, Ethernet, EtherType, MacAddress
 
@@ -50,18 +50,36 @@ class Arp:
         self._pending: dict[_Key, _Pending] = {}
 
     def lookup(self, iface: str, ip: IPv4Address) -> MacAddress | None:
+        """MAC of a live entry. Read-only: an expired entry stays stored until the data path drops it."""
         entry = self._cache.get((iface, ip))
+        if entry is None or self.node.sim.now > entry[1]:
+            return None
+        return entry[0]
+
+    @property
+    def entries(self) -> dict[tuple[str, IPv4Address], tuple[MacAddress, int]]:
+        """Stored entries, expired ones not yet dropped included: ``(iface, IP) -> (MAC, expires_ns)``.
+
+        This is exactly the state that the ``arp_update`` events describe.
+        """
+        return dict(self._cache)
+
+    def _resolve(self, iface: str, ip: IPv4Address) -> MacAddress | None:
+        """Data-path lookup: drops an expired entry and reports it (``change=expired``)."""
+        key = (iface, ip)
+        entry = self._cache.get(key)
         if entry is None:
             return None
         mac, expires = entry
         if self.node.sim.now > expires:
-            del self._cache[(iface, ip)]
+            del self._cache[key]
+            self.node.trace(TraceKind.ARP_UPDATE, change="expired", iface=iface, ip=str(ip), mac=str(mac))
             return None
         return mac
 
     def send_ip(self, iface: Interface, next_hop: IPv4Address, packet: bytes) -> None:
         """Send an IPv4 packet to ``next_hop`` on ``iface``, resolving its MAC first if needed."""
-        mac = self.lookup(iface.name, next_hop)
+        mac = self._resolve(iface.name, next_hop)
         if mac is not None:
             iface.send(_frame(mac, iface, EtherType.IPV4, packet))
             return
@@ -84,7 +102,7 @@ class Arp:
         for_us = arp.tpa == iface.ip.ip
         if not for_us and key not in self._cache:
             return  # RFC 826: only update existing entries for third-party messages
-        self._cache[key] = (arp.sha, self.node.sim.now + self.cache_ttl_ns)
+        self._learn(key, arp.sha)
         if for_us and arp.op == ArpOp.REQUEST:
             reply = ARP(ArpOp.REPLY, iface.mac, iface.ip.ip, arp.sha, arp.spa)
             iface.send(_frame(arp.sha, iface, EtherType.ARP, reply.pack()))
@@ -95,6 +113,22 @@ class Arp:
             for packet, token in pending.packets:
                 with self.node.ctx.restore(token):
                     iface.send(_frame(arp.sha, iface, EtherType.IPV4, packet))
+
+    def _learn(self, key: _Key, mac: MacAddress) -> None:
+        # An expired entry that is still stored counts as existing (RFC 826 check above as well).
+        old = self._cache.get(key)
+        expires = self.node.sim.now + self.cache_ttl_ns
+        self._cache[key] = (mac, expires)
+        iface, ip = key
+        details: dict[str, TraceValue] = {"iface": iface, "ip": str(ip), "mac": str(mac)}
+        details["expires_ns"] = expires
+        if old is None:
+            details["change"] = "new"
+        else:
+            details["change"] = "updated"
+            if old[0] != mac:
+                details["old_mac"] = str(old[0])
+        self.node.trace(TraceKind.ARP_UPDATE, **details)
 
     def _request(self, iface: Interface, target: IPv4Address, pending: _Pending) -> None:
         assert iface.ip is not None

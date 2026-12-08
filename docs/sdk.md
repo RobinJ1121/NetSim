@@ -85,7 +85,7 @@ attacks:
 | `ctx.log(msg, **fields)` | Notiz im Trace (`attack_log`-Event); Werte nur `str`, `int`, `bool`. |
 | `ctx.view` | Was der Angriff wissen darf (siehe unten). |
 
-**Wissen:** `ctx.view` ist standardmäßig eine `RealisticView`: nur die eigene Konfiguration der kontrollierten Knoten (`view.node(name)`: Interfaces, IPs, Gateway) und deren ARP-Cache (`view.arp_lookup`). Ziele, ACLs und Topologie muss der Angriff selbst herausfinden. Mit `view: god` im Szenario gibt es eine `GodView` mit `view.scenario`; der Report markiert das.
+**Wissen:** `ctx.view` ist standardmäßig eine `RealisticView`: nur die eigene Konfiguration der kontrollierten Knoten (`view.node(name)`: Interfaces, IPs, Gateway) und deren ARP-Cache (`view.arp_lookup`, nur lesend: liefert für abgelaufene Einträge `None` und verändert nichts). Ziele, ACLs und Topologie muss der Angriff selbst herausfinden. Mit `view: god` im Szenario gibt es eine `GodView` mit `view.scenario`; der Report markiert das.
 
 ## Ablauf und Labels
 
