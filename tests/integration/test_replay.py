@@ -1,9 +1,13 @@
-"""Replay (#61): golden ARP and MAC tables per step for a ping in one subnet and across a router."""
+"""Replay (#61): golden ARP and MAC tables per step and packet paths for a ping in one subnet and
+across a router."""
 
 import itertools
 from typing import Any
 
+import pytest
+
 from helpers.scenarios import across_router, same_subnet
+from netsim.analysis import describe
 from netsim.core import TraceEvent, TraceKind
 from netsim.replay import Replay, Tables
 from netsim.run import run_scenario
@@ -76,3 +80,84 @@ def test_golden_tables_for_a_ping_across_a_router() -> None:
     ]
     assert all(len(after) >= len(before) for (_, before), (_, after) in itertools.pairwise(rows))
     assert show(replay.tables_at(len(replay)), names) == rows[-1][1]
+
+
+def hops(replay: Replay, k: int | None = None) -> list[str]:
+    """The ping's hops as ``src > dst what [state]``; all of them, or those started before ``k``."""
+    end = len(replay) if k is None else k
+    rows = []
+    for hop in replay.hops_at("ping1", end):
+        what = describe(replay.events[hop.start_index]).split(" ", 1)[1] if hop.frame else ""
+        dst = "" if hop.dst is None else f" > {hop.dst.node}.{hop.dst.iface}"
+        state = hop.state_at(end) + ("" if hop.drop_reason is None else f" {hop.drop_reason}")
+        rows.append(f"{hop.src.node}.{hop.src.iface}{dst} {what} [{state}]".replace("  ", " "))
+    return rows
+
+
+def test_golden_path_of_a_ping_in_one_subnet() -> None:
+    replay, names = record(same_subnet(), "10.0.0.2")
+    [h2_mac] = [mac for mac, name in names.items() if name == "h2.eth0"]
+    assert hops(replay) == [
+        "h1.eth0 > sw1.p1 ARP who-has 10.0.0.2 tell 10.0.0.1 [received]",
+        "sw1.p2 > h2.eth0 ARP who-has 10.0.0.2 tell 10.0.0.1 [received]",
+        f"h2.eth0 > sw1.p2 ARP 10.0.0.2 is-at {h2_mac} [received]",
+        f"sw1.p1 > h1.eth0 ARP 10.0.0.2 is-at {h2_mac} [received]",
+        "h1.eth0 > sw1.p1 10.0.0.1 > 10.0.0.2 ICMP echo-request [received]",
+        "sw1.p2 > h2.eth0 10.0.0.1 > 10.0.0.2 ICMP echo-request [received]",
+        "h2.eth0 > sw1.p2 10.0.0.2 > 10.0.0.1 ICMP echo-reply [received]",
+        "sw1.p1 > h1.eth0 10.0.0.2 > 10.0.0.1 ICMP echo-reply [received]",
+    ]
+    # Index 0 is the action event; the first frame starts at 1 and arrives at 2.
+    assert hops(replay, 1) == []
+    assert hops(replay, 2) == ["h1.eth0 > sw1.p1 ARP who-has 10.0.0.2 tell 10.0.0.1 [in_flight]"]
+    assert len(hops(replay, 3)) == 1
+    assert hops(replay, 3)[0].endswith("[received]")
+
+
+def test_golden_path_of_a_ping_across_a_router() -> None:
+    replay, _ = record(across_router(), "10.0.2.10")
+    route = [
+        (h.src.node, h.dst.node if h.dst else None, h.state_at(len(replay))) for h in replay.path("ping1")
+    ]
+    nodes = [f"{src}>{dst}" for src, dst, _ in route]
+    assert nodes == [
+        *["h1>sw1", "sw1>r1", "r1>sw1", "sw1>h1"],  # ARP for the gateway
+        *["h1>sw1", "sw1>r1"],  # echo request to r1, which resolves h2 on its other side
+        *["r1>sw2", "sw2>h2", "h2>sw2", "sw2>r1"],
+        *["r1>sw2", "sw2>h2"],  # the waiting echo request
+        *["h2>sw2", "sw2>r1", "r1>sw1", "sw1>h1"],  # the reply
+    ]
+    assert {state for _, _, state in route} == {"received"}
+
+
+def test_flood_on_a_hub_and_drops_in_the_receiver() -> None:
+    data = same_subnet()
+    data["nodes"]["sw1"] = {"type": "hub", "ports": 4}
+    data["nodes"]["h3"] = {"type": "pc", "ifaces": {"eth0": "10.0.0.3/24"}}
+    data["links"].append({"a": "h3.eth0", "b": "sw1.p3", "bandwidth": "100Mbps", "latency": "1ms"})
+    replay, _ = record(data, "10.0.0.2")
+    echo = [h for h in replay.path("ping1") if "echo-request" in describe(replay.events[h.start_index])]
+    # One hop per hub port; h3 receives the request and drops it (not its MAC).
+    assert [(h.src.node, h.dst.node if h.dst else None, h.drop_reason) for h in echo] == [
+        ("h1", "sw1", None),
+        ("sw1", "h2", None),
+        ("sw1", "h3", "not_for_me"),
+    ]
+    dropped = echo[2]
+    assert dropped.rx_index is not None
+    assert dropped.drop_index is not None
+    assert dropped.state_at(dropped.rx_index + 1) == "received"
+    assert dropped.state_at(dropped.drop_index + 1) == "dropped"
+
+
+def test_ping_without_a_route_is_one_hop_dropped_at_the_sender() -> None:
+    data = across_router()
+    del data["nodes"]["h1"]["gateway"]
+    replay, _ = record(data, "10.0.2.10")
+    [hop] = replay.path("ping1")
+    assert (hop.src.node, hop.frame, hop.dst, hop.drop_reason) == ("h1", None, None, "no_route")
+    assert hop.state_at(len(replay)) == "dropped"
+    with pytest.raises(KeyError):
+        replay.path("nope")
+    with pytest.raises(IndexError):
+        replay.hops_at("ping1", len(replay) + 1)
