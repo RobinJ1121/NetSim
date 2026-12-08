@@ -4,6 +4,7 @@ import heapq
 import math
 import random
 from collections.abc import Callable
+from typing import Literal
 
 from netsim.core.bus import EventBus
 from netsim.core.seeds import derive_rng
@@ -130,6 +131,31 @@ class Simulator:
         """
         if self._running:
             raise RuntimeError("run() cannot be called from inside a callback")
+        count, exhausted = self._loop(until_ns, max_events)
+        if exhausted and until_ns is not None:
+            self._now = until_ns
+        return count
+
+    def run_until_idle(self, *, until_ns: int, max_events: int) -> Literal["time", "events"] | None:
+        """Process events until none are pending, but none after ``until_ns`` and at most ``max_events``.
+
+        Returns which limit stopped the run while live events were still pending, or None if
+        the queue ran empty. Unlike :meth:`run`, an empty queue leaves the clock at the last
+        event; only the time limit advances it to ``until_ns``.
+        """
+        self._loop(until_ns, max_events)
+        next_ns = self._next_live_ns()
+        if next_ns is None:
+            return None
+        if next_ns > until_ns:
+            self._now = until_ns
+            return "time"
+        return "events"
+
+    def _loop(self, until_ns: int | None, max_events: int | None) -> tuple[int, bool]:
+        """Fire events; returns how many ran and whether none up to ``until_ns`` remain."""
+        if self._running:
+            raise RuntimeError("run() cannot be called from inside a callback")
         if until_ns is not None and until_ns < self._now:
             raise ValueError(f"until_ns={until_ns} is before now={self._now}")
         self._running = True
@@ -149,9 +175,13 @@ class Simulator:
                 count += 1
         finally:
             self._running = False
-        if exhausted and until_ns is not None:
-            self._now = until_ns
-        return count
+        return count, exhausted
+
+    def _next_live_ns(self) -> int | None:
+        """Time of the next event that will still fire; drops cancelled ones from the front."""
+        while self._queue and not self._queue[0][2]._active:
+            heapq.heappop(self._queue)
+        return self._queue[0][0] if self._queue else None
 
     def _push(self, time_ns: int, handle: TimerHandle) -> None:
         heapq.heappush(self._queue, (time_ns, self._seq, handle))

@@ -7,7 +7,7 @@ import yaml
 from pydantic import ValidationError
 
 from netsim.firewall import Action
-from netsim.topology import FirewallNode, HostNode, Pos, Scenario
+from netsim.topology import MAX_RUN_NS, FirewallNode, HostNode, Pos, Scenario
 
 MVP = Path(__file__).parents[3] / "scenarios" / "mvp_dos.yaml"
 
@@ -166,3 +166,20 @@ def test_ping_actions() -> None:
     ]
     data["actions"] = [{**ping, "id": "a", "at": "1s", "from": "client", "type": "udp"}]
     assert any(p.startswith("actions.0.type") for p in problems(data))
+
+
+def test_duration_is_optional_and_checks_use_the_cap() -> None:
+    data = mvp_data()
+    assert Scenario.model_validate(data).end_ns == 20 * 10**9
+    del data["duration"]
+    data["attacks"] = []
+    data["traffic"][0]["start"] = "59s"
+    data["actions"] = [{"id": "a", "type": "ping", "at": "30s", "from": "client", "to": "10.0.2.10"}]
+    scenario = Scenario.model_validate(data)
+    assert (scenario.duration, scenario.end_ns, MAX_RUN_NS) == (None, 60 * 10**9, 60 * 10**9)
+    data["traffic"][0]["start"] = "60s"
+    data["actions"][0]["at"] = "60s"
+    assert problems(data) == [
+        ": traffic.0: start is not before the 60s cap (no duration set)",
+        ": actions.0: 'at' is not before the 60s cap (no duration set)",
+    ]

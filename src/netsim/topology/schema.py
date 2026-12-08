@@ -13,12 +13,17 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, m
 
 from netsim.firewall import DEFAULT_ENGINE, Action, Rule, parse_binding
 from netsim.services import SERVICES
-from netsim.topology.units import Bandwidth, Duration, PositiveDuration
+from netsim.topology.units import Bandwidth, Duration, PositiveDuration, format_duration
 
 NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]*$"
 Name = Annotated[str, Field(pattern=NAME_PATTERN)]
 Endpoint = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z][A-Za-z0-9_-]*$")]
 Port = Annotated[int, Field(ge=1, le=0xFFFF)]
+
+# Without ``duration`` a run lasts until no events are pending, but at most this long (ADR 0004).
+MAX_RUN_NS = 60 * 10**9
+MAX_RUN_EVENTS = 1_000_000
+"""Simulator callbacks (not trace events) a run without ``duration`` may fire."""
 
 
 class _Model(BaseModel):
@@ -155,7 +160,7 @@ class TrafficFlow(_Model):
     dport: Port
     rate_pps: int = Field(gt=0)
     start: Duration | None = Field(default=None, description="first request; default 0s")
-    stop: Duration | None = Field(default=None, description="last request (inclusive); default: end")
+    stop: Duration | None = Field(default=None, description="last request (inclusive); default: end or cap")
     count: int | None = Field(default=None, gt=0, description="stop after this many requests")
     payload_size: int = Field(default=32, ge=4, le=1472, description="bytes; the first 4 carry the seq")
     timeout: PositiveDuration | None = Field(default=None, description="reply deadline; default 1s")
@@ -206,7 +211,9 @@ ActionSpec = PingAction
 class Scenario(_Model):
     name: str = Field(min_length=1)
     seed: int = Field(ge=0)
-    duration: PositiveDuration
+    duration: PositiveDuration | None = Field(
+        default=None, description="default: until no events are pending, capped at 60s or 1M events"
+    )
     nodes: dict[Name, Node] = Field(min_length=1)
     links: list[LinkSpec] = []
     traffic: list[TrafficFlow] = []
@@ -219,6 +226,16 @@ class Scenario(_Model):
         if errors:
             raise ValueError("\n".join(errors))
         return self
+
+    @property
+    def end_ns(self) -> int:
+        """Latest sim time of the run: ``duration``, else the cap :data:`MAX_RUN_NS`."""
+        return MAX_RUN_NS if self.duration is None else self.duration
+
+    def _end_name(self) -> str:
+        if self.duration is None:
+            return f"the {format_duration(MAX_RUN_NS)} cap (no duration set)"
+        return "the end of the scenario"
 
     def _ifaces(self, node: str) -> list[str]:
         spec = self.nodes[node]
@@ -257,8 +274,8 @@ class Scenario(_Model):
         for i, flow in enumerate(self.traffic):
             if not isinstance(self.nodes.get(flow.from_), HostNode):
                 errors.append(f"traffic.{i}: 'from' must be a host ({hosts}), got {flow.from_!r}")
-            if flow.start is not None and flow.start >= self.duration:
-                errors.append(f"traffic.{i}: start is not before the end of the scenario")
+            if flow.start is not None and flow.start >= self.end_ns:
+                errors.append(f"traffic.{i}: start is not before {self._end_name()}")
         for flow_id, n in Counter(flow.id for flow in self.traffic).items():
             if n > 1:
                 errors.append(f"traffic: duplicate id {flow_id!r}")
@@ -277,8 +294,8 @@ class Scenario(_Model):
         for i, action in enumerate(self.actions):
             if not isinstance(self.nodes.get(action.from_), HostNode):
                 errors.append(f"actions.{i}: 'from' must be a host ({hosts}), got {action.from_!r}")
-            if action.at >= self.duration:
-                errors.append(f"actions.{i}: 'at' is not before the end of the scenario")
+            if action.at >= self.end_ns:
+                errors.append(f"actions.{i}: 'at' is not before {self._end_name()}")
         for action_id, n in Counter(action.id for action in self.actions).items():
             if n > 1:
                 errors.append(f"actions: duplicate id {action_id!r}")

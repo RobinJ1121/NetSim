@@ -66,10 +66,10 @@ class FlowGenerator:
 
 
 def attach_traffic(network: Network) -> dict[str, FlowGenerator]:
-    """Create and start a generator for every flow of the scenario (default stop: its end)."""
+    """Create and start a generator for every flow of the scenario (default stop: its end or the cap)."""
     flows = {}
     for spec in network.scenario.traffic:
-        flow = FlowGenerator(network.host(spec.from_), spec, stop_ns=network.scenario.duration)
+        flow = FlowGenerator(network.host(spec.from_), spec, stop_ns=network.scenario.end_ns)
         flow.start()
         flows[spec.id] = flow
     return flows

@@ -57,6 +57,10 @@ def test_exported_json_schema_accepts_the_mvp_scenario() -> None:
     broken["links"][0]["bandwidth"] = 100  # type: ignore[index]  # unit missing
     broken["nodes"]["sw1"]["colour"] = "red"  # type: ignore[index]  # unknown field
     assert len(list(validator.iter_errors(broken))) == 2
+    assert "duration" not in schema["required"]
+    no_duration = mvp_data()
+    del no_duration["duration"]
+    validator.validate(no_duration)
 
 
 def test_cli_validate(tmp_path: Path) -> None:

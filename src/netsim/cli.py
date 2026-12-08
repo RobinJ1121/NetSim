@@ -19,7 +19,14 @@ from netsim.core import JsonlTraceWriter
 from netsim.run import RunResult, run_scenario
 from netsim.sdk import discover_attacks, discover_engines
 from netsim.sdk.loader import DEFAULT_PLUGIN_DIR
-from netsim.topology import ScenarioError, format_duration, load_scenario, scenario_json_schema
+from netsim.topology import (
+    MAX_RUN_EVENTS,
+    MAX_RUN_NS,
+    ScenarioError,
+    format_duration,
+    load_scenario,
+    scenario_json_schema,
+)
 from netsim.watch import watch as watch_files
 
 app = typer.Typer(help="NetSim: closed-world network simulator with an attack SDK.", no_args_is_help=True)
@@ -146,6 +153,8 @@ def _summary(result: RunResult, run_dir: Path) -> None:
         f"[green]✓[/] {escape(report.scenario)}: {format_duration(report.now_ns)} simulated, "
         f"{result.events} events, trace sha256 {result.trace_hash}"
     )
+    if result.cap is not None:
+        console.print(f"[yellow]![/] no duration set: stopped at the cap of {_cap(result.cap)}")
     for attack in report.attacks:
         console.print(
             f"  attack {escape(attack.id)} ({escape(attack.plugin)}): "
@@ -171,8 +180,20 @@ def validate(scenario: Annotated[Path, typer.Argument(help="Path to a scenario Y
     console.print(
         f"[green]✓[/] {escape(str(scenario))}: {escape(spec.name)}, {len(spec.nodes)} nodes, "
         f"{len(spec.links)} links, {len(spec.traffic)} flows, {len(spec.attacks)} attacks, "
-        f"duration {format_duration(spec.duration)}"
+        f"duration {_duration(spec.duration)}"
     )
+
+
+def _cap(cap: str) -> str:
+    if cap == "time":
+        return f"{format_duration(MAX_RUN_NS)} sim time"
+    return f"{MAX_RUN_EVENTS:,} simulator events"
+
+
+def _duration(ns: int | None) -> str:
+    if ns is None:
+        return f"until idle (cap {format_duration(MAX_RUN_NS)} / {MAX_RUN_EVENTS:,} events)"
+    return format_duration(ns)
 
 
 @app.command("trace")

@@ -190,3 +190,27 @@ def test_timer_has_no_drift_at_3000_pps() -> None:
     assert ticks[-1] == 1_000_000_000
     # Adding the rounded period (333_333 ns) up would end 1 µs early.
     assert 3000 * round(interval * NS_PER_SECOND) == 999_999_000
+
+
+def test_run_until_idle_keeps_clock_at_last_event() -> None:
+    sim = Simulator(seed=1)
+    sim.at(10, lambda: sim.after(5, lambda: None))
+    late = sim.at(500, lambda: None)
+    late.cancel()  # a cancelled timer is not a pending event
+    assert sim.run_until_idle(until_ns=1_000, max_events=2) is None  # exactly the last allowed event
+    assert sim.now == 15
+
+
+def test_run_until_idle_time_cap_advances_clock() -> None:
+    sim = Simulator(seed=1)
+    ticks: list[int] = []
+    sim.every(1e-6, lambda: ticks.append(sim.now))
+    assert sim.run_until_idle(until_ns=3_000, max_events=100) == "time"
+    assert (ticks, sim.now) == ([1_000, 2_000, 3_000], 3_000)
+
+
+def test_run_until_idle_event_cap_keeps_clock_at_last_event() -> None:
+    sim = Simulator(seed=1)
+    sim.every(1e-6, lambda: None)
+    assert sim.run_until_idle(until_ns=10**9, max_events=4) == "events"
+    assert sim.now == 4_000
