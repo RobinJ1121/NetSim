@@ -32,6 +32,9 @@ ADR 0002 hat Editor und Replay schon für Phase 2b vorgesehen. Offen waren das I
 - Phase 2a (TCP, DDoS) verschiebt sich nach hinten. Der Benchmark in `tests/perf` bleibt Pflicht.
 
 ## Offene Fragen (Design-Runde)
+
+Beantwortet in der Design-Runde U0 (#72): `docs/design/ui-phase2b.md`; Änderungen an Engine-Regeln in ADR 0004.
+
 - Schrittweite im Schritt-Modus: pro Event, pro Hop eines Pakets oder pro Zeitintervall.
 - Wie lange ein Lauf im Designer dauert, wenn das Szenario keine `duration` braucht (z. B. bis keine Events mehr anstehen).
 - Konfiguration nur über Formulare oder zusätzlich direkt in der YAML.
