@@ -497,7 +497,7 @@ netsim/
 | Config/Validierung | pydantic v2, PyYAML |
 | CLI | Typer + Rich |
 | Hooks | pre-commit (ruff, mypy, Trailing Whitespace, Large-File-Check) |
-| CI | GitHub Actions: `lint → typecheck → test` auf Python 3.12 + 3.13, Coverage-Report |
+| CI | GitHub Actions, alle Jobs parallel: `lint`, `typecheck`, `test` (ohne `slow`, mit Coverage-Report) und `test-slow` (volle Szenario-Läufe, ohne Coverage) auf Python 3.12 + 3.13 |
 
 **Performance-Budget:**
 - Kein pydantic im Hot Path: Header, `ParsedPacket`, `Envelope` und `TraceEvent` sind `@dataclass(slots=True)`. pydantic nur beim Laden von Szenario und Parametern.
