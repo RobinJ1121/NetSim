@@ -160,7 +160,9 @@ class TrafficFlow(_Model):
     dport: Port
     rate_pps: int = Field(gt=0)
     start: Duration | None = Field(default=None, description="first request; default 0s")
-    stop: Duration | None = Field(default=None, description="last request (inclusive); default: end or cap")
+    stop: Duration | None = Field(
+        default=None, description="last request (inclusive); default: scenario end, else none"
+    )
     count: int | None = Field(default=None, gt=0, description="stop after this many requests")
     payload_size: int = Field(default=32, ge=4, le=1472, description="bytes; the first 4 carry the seq")
     timeout: PositiveDuration | None = Field(default=None, description="reply deadline; default 1s")
