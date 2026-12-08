@@ -218,15 +218,16 @@ attacks:
 
 **Festlegungen zum Format (#16):** Die Datei liegt als `scenarios/mvp_dos.yaml` im Repo.
 - **Einheiten sind Pflicht** für Zeiten (`s`, `ms`, `us`, `ns`) und Bandbreiten (`bps`, `kbps`, `Mbps`, `Gbps`, Faktor 1000). Geparst wird mit `Decimal` zu `int` ns/bps; Werte, die keine ganzen ns/bps ergeben, sind ein Fehler. Zahlen ohne Einheit (`20`) werden abgelehnt.
-- `nodes.<name>.type` wählt das Modell (`host`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl`, `default_action`, `engine` und `engine_params` (§6).
-- Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
+- `nodes.<name>.type` wählt das Modell (`host`, `pc`, `server`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl`, `default_action`, `engine` und `engine_params` (§6).
+- Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts aller drei Typen) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
 - `traffic`: optional `start` (Default 0s), `stop` (inklusiv, Default Szenario-Ende), `count`, `payload_size` (Default 32, die ersten 4 Byte tragen die Sequenznummer) und `timeout` (Default 1s). `count: 1` sendet genau ein Paket bei `start`.
 - `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
 - Layout (#56): Jeder Knoten hat das optionale Feld `pos: {x, y}` für den Editor. `x` und `y` sind Pflicht, wenn `pos` gesetzt ist, und strikt ganzzahlig (`"5"`, `5.0`, `true` sind Fehler); negative Werte sind erlaubt, eine Obergrenze gibt es nicht. Die Engine ignoriert `pos`: Ein Szenario mit und ohne `pos` liefert denselben Trace-Hash.
+- Knotentypen (#57): `pc` und `server` haben dieselben Felder wie `host` (ein Modell `HostNode`) und werden als `Host` gebaut; `host` bleibt gültig. Der Typ bleibt im Modell erhalten, damit der Editor ihn beim Speichern zurückschreibt. Die Engine unterscheidet die drei nicht: gleiche Topologie ⇒ gleicher Trace-Hash.
 - `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
 
 **Geplant für Phase 2b (ADR 0003):**
-- Knotentypen `pc` und `server` (beide als `Host` gebaut, `host` bleibt gültig) und `hub` mit `ports: N` wie beim Switch.
+- Knotentyp `hub` mit `ports: N` wie beim Switch.
 - Nutzeraktionen mit Sim-Zeitpunkt (z. B. Ping von einem Host an eine IP); das Format legt das Engine-Issue zu #40 fest.
 
 ## 6. Firewall

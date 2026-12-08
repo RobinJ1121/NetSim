@@ -44,6 +44,19 @@ def test_mvp_scenario() -> None:
     assert scenario.attacks[0].params["rate_pps"] == 8000
 
 
+@pytest.mark.parametrize("kind", ["host", "pc", "server"])
+def test_pc_and_server_are_hosts(kind: str) -> None:
+    data = mvp_data()
+    for name in ("attacker", "client", "server"):
+        data["nodes"][name]["type"] = kind
+    scenario = Scenario.model_validate(data)  # traffic 'from' and attack 'controls' accept them
+    for name in ("attacker", "client", "server"):
+        node = scenario.nodes[name]
+        assert isinstance(node, HostNode)
+        assert node.type == kind
+    assert scenario.model_dump(by_alias=True)["nodes"]["server"]["type"] == kind  # kept for saving
+
+
 def _mutate(path: str, value: object) -> dict[str, Any]:
     data = copy.deepcopy(mvp_data())
     *parents, last = path.split("/")
@@ -76,9 +89,10 @@ def _mutate(path: str, value: object) -> dict[str, Any]:
         ("links/0/latency", 1, "links.0.latency: duration must be a number with a unit"),
         ("links/0/bandwidth", "0Mbps", "bandwidth must be greater than zero"),
         ("duration", "0s", "duration must be greater than zero"),
-        ("traffic/0/from", "sw1", "traffic.0: 'from' must be a host, got 'sw1'"),
-        ("attacks/0/controls", ["fw1"], "attacks.0: 'controls' must name hosts, got 'fw1'"),
+        ("traffic/0/from", "sw1", "traffic.0: 'from' must be a host (host, pc, server), got 'sw1'"),
+        ("attacks/0/controls", ["fw1"], "'controls' must name hosts (host, pc, server), got 'fw1'"),
         ("nodes/9bad", {"type": "switch"}, "String should match pattern"),
+        ("nodes/client/type", "laptop", "nodes.client: Input tag 'laptop' found using 'type' does not match"),
     ],
 )
 def test_invalid_scenarios(path: str, value: object, message: str) -> None:

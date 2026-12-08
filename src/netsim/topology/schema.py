@@ -7,7 +7,7 @@ cannot express the cross checks, so the backend validation stays authoritative (
 
 from collections import Counter
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
@@ -56,8 +56,14 @@ class _IpNode(_Node):
         return any(ip in iface.network for iface in self.ifaces.values())
 
 
+HostType = Literal["host", "pc", "server"]
+HOST_TYPES: tuple[str, ...] = get_args(HostType)
+
+
 class HostNode(_IpNode):
-    type: Literal["host"]
+    """An end system; ``pc`` and ``server`` are editor aliases of ``host`` and build the same ``Host``."""
+
+    type: HostType
     gateway: IPv4Address | None = None
     services: list[ServiceSpec] = []
 
@@ -215,9 +221,10 @@ class Scenario(_Model):
 
     def _reference_errors(self) -> list[str]:
         errors: list[str] = []
+        hosts = ", ".join(HOST_TYPES)
         for i, flow in enumerate(self.traffic):
             if not isinstance(self.nodes.get(flow.from_), HostNode):
-                errors.append(f"traffic.{i}: 'from' must be a host, got {flow.from_!r}")
+                errors.append(f"traffic.{i}: 'from' must be a host ({hosts}), got {flow.from_!r}")
             if flow.start is not None and flow.start >= self.duration:
                 errors.append(f"traffic.{i}: start is not before the end of the scenario")
         for flow_id, n in Counter(flow.id for flow in self.traffic).items():
@@ -226,7 +233,7 @@ class Scenario(_Model):
         for i, attack in enumerate(self.attacks):
             for node in attack.controls:
                 if not isinstance(self.nodes.get(node), HostNode):
-                    errors.append(f"attacks.{i}: 'controls' must name hosts, got {node!r}")
+                    errors.append(f"attacks.{i}: 'controls' must name hosts ({hosts}), got {node!r}")
         for attack_id, n in Counter(attack.attack_id for attack in self.attacks).items():
             if n > 1:
                 errors.append(f"attacks: id {attack_id!r} is used {n} times; set a unique 'id'")
