@@ -7,7 +7,7 @@ import yaml
 from pydantic import ValidationError
 
 from netsim.firewall import Action
-from netsim.topology import FirewallNode, HostNode, Scenario
+from netsim.topology import FirewallNode, HostNode, Pos, Scenario
 
 MVP = Path(__file__).parents[3] / "scenarios" / "mvp_dos.yaml"
 
@@ -95,3 +95,35 @@ def test_cross_checks_report_every_problem() -> None:
     data = _mutate("links/0/b", "sw9.p1")
     data["traffic"][0]["from"] = "sw1"
     assert len(problems(data)) == 2
+
+
+ROUTER = {"type": "router", "ifaces": {"eth0": "10.0.9.1/24"}}
+
+
+@pytest.mark.parametrize("node", ["client", "sw1", "fw1", "r1"])
+@pytest.mark.parametrize("pos", [{"x": 0, "y": 0}, {"x": -120, "y": 4500}])
+def test_pos_on_every_node_type(node: str, pos: dict[str, int]) -> None:
+    data = mvp_data()
+    data["nodes"]["r1"] = dict(ROUTER)
+    data["nodes"][node]["pos"] = pos
+    scenario = Scenario.model_validate(data)
+    spec = scenario.nodes[node]
+    assert spec.pos == Pos(**pos)
+    assert all(other.pos is None for name, other in scenario.nodes.items() if name != node)
+
+
+@pytest.mark.parametrize(
+    ("pos", "message"),
+    [
+        ({"x": 1.5, "y": 0}, "nodes.sw1.switch.pos.x: Input should be a valid integer"),
+        ({"x": 1.0, "y": 0}, "nodes.sw1.switch.pos.x: Input should be a valid integer"),
+        ({"x": "5", "y": 0}, "nodes.sw1.switch.pos.x: Input should be a valid integer"),
+        ({"x": 0, "y": True}, "nodes.sw1.switch.pos.y: Input should be a valid integer"),
+        ({"x": 0}, "nodes.sw1.switch.pos.y: Field required"),
+        ({"x": 0, "y": 0, "z": 0}, "nodes.sw1.switch.pos.z: Extra inputs are not permitted"),
+        ([0, 0], "nodes.sw1.switch.pos: Input should be a valid dictionary"),
+    ],
+)
+def test_invalid_pos(pos: object, message: str) -> None:
+    found = problems(_mutate("nodes/sw1/pos", pos))
+    assert any(message in line for line in found), found

@@ -80,7 +80,7 @@ flowchart LR
 | `services` | `Service`-Basis (Port → Handler), `udp_echo` |
 | `firewall` | `Rule`-Modell, `RuleEngine`-Protokoll, `StatelessAcl` (First-Match, Implicit Deny), Hit-Counter |
 | `traffic` | Legitime Flows (Rate, Ziel, Port) inkl. Antwortmessung, Basis für „Verfügbarkeit“ |
-| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen), JSON-Schema-Export für die UI; ab 2b Layout `pos` und Nutzeraktionen |
+| `topology` | YAML-Schema (pydantic v2), Loader, Validierung (IPs, Link-Endpunkte, Namen), JSON-Schema-Export für die UI, Layout `pos`; ab 2b Nutzeraktionen |
 | `sdk` | `Attack`-Basisklasse, `AttackContext`, `NetworkView`, Plugin-Loader, Import-Guard |
 | `attacks` | Builtins: `udp_flood` (P1), `syn_flood`, `ddos` (P2a), `fw_probe`, `fuzzer` (P3) |
 | `analysis` | Metrik-Aggregation, Report-Builder |
@@ -222,10 +222,10 @@ attacks:
 - Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
 - `traffic`: optional `start` (Default 0s), `stop` (inklusiv, Default Szenario-Ende), `count`, `payload_size` (Default 32, die ersten 4 Byte tragen die Sequenznummer) und `timeout` (Default 1s). `count: 1` sendet genau ein Paket bei `start`.
 - `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
+- Layout (#56): Jeder Knoten hat das optionale Feld `pos: {x, y}` für den Editor. `x` und `y` sind Pflicht, wenn `pos` gesetzt ist, und strikt ganzzahlig (`"5"`, `5.0`, `true` sind Fehler); negative Werte sind erlaubt, eine Obergrenze gibt es nicht. Die Engine ignoriert `pos`: Ein Szenario mit und ohne `pos` liefert denselben Trace-Hash.
 - `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
 
 **Geplant für Phase 2b (ADR 0003):**
-- Optionales Feld `pos: {x, y}` (ganze Zahlen) an jedem Knoten. Die Engine ignoriert es, es beeinflusst den Trace nicht.
 - Knotentypen `pc` und `server` (beide als `Host` gebaut, `host` bleibt gültig) und `hub` mit `ports: N` wie beim Switch.
 - Nutzeraktionen mit Sim-Zeitpunkt (z. B. Ping von einem Host an eine IP); das Format legt das Engine-Issue zu #40 fest.
 
