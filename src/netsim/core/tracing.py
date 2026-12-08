@@ -7,7 +7,7 @@ from typing import TextIO
 from netsim.core.trace import TraceEvent
 
 TRACE_FORMAT = "netsim-trace"
-TRACE_FORMAT_VERSION = 1
+TRACE_FORMAT_VERSION = 2  # 2: arp_update / mac_update (#59)
 
 
 class TraceHasher:

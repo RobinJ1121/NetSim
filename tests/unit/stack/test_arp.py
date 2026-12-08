@@ -137,3 +137,72 @@ def test_cause_token_is_opaque_and_restores() -> None:
     with lab.ctx.restore(token):
         assert lab.ctx.new_meta().label == "legit:web"
     assert lab.ctx.new_meta().label == "infra"
+
+
+def table_events(lab: Lab) -> list[tuple[int, str, dict[str, object]]]:
+    return [(e.time_ns, e.node, dict(e.data)) for e in lab.events if e.kind == TraceKind.ARP_UPDATE]
+
+
+def test_learning_reports_new_and_updated_entries() -> None:
+    lab = Lab()
+    lab.send(b"p1", "legit:web")
+    lab.sim.run()
+    assert lab.b is not None
+    mac_a, mac_b = str(lab.a.eth0.mac), str(lab.b.eth0.mac)
+    ttl = 60 * NS_PER_SECOND
+    (t_b, _, new_b), (t_a, _, new_a) = table_events(lab)
+    assert new_b == {"change": "new", "iface": "eth0", "ip": str(A), "mac": mac_a, "expires_ns": t_b + ttl}
+    assert new_a == {"change": "new", "iface": "eth0", "ip": str(B), "mac": mac_b, "expires_ns": t_a + ttl}
+    assert [e.trace_id for e in lab.events if e.kind == TraceKind.ARP_UPDATE] == [1, 2]  # request, reply
+    lab.events.clear()
+    # A refresh is reported (new expiry); a different MAC also names the old one (e.g. spoofing).
+    spoofed = MacAddress.parse("02:00:00:00:00:66")
+    lab.a.arp.handle(lab.a.eth0, ARP(ArpOp.REPLY, lab.b.eth0.mac, B, lab.a.eth0.mac, A))
+    lab.a.arp.handle(lab.a.eth0, ARP(ArpOp.REPLY, spoofed, B, lab.a.eth0.mac, A))
+    now = lab.sim.now
+    common = {"change": "updated", "iface": "eth0", "ip": str(B), "expires_ns": now + ttl}
+    assert table_events(lab) == [
+        (now, "a", {**common, "mac": mac_b}),
+        (now, "a", {**common, "mac": str(spoofed), "old_mac": mac_b}),
+    ]
+
+
+def test_expiry_is_reported_when_the_data_path_drops_the_entry() -> None:
+    lab = Lab()
+    lab.send(b"p1", "legit:web")
+    lab.sim.run()
+    lab.sim.run(until_ns=lab.sim.now + 61 * NS_PER_SECOND)
+    lab.events.clear()
+    # Reading is free of side effects: the expired entry stays stored and nothing is reported.
+    assert lab.a.arp.lookup("eth0", B) is None
+    assert (("eth0", B)) in lab.a.arp.entries
+    assert lab.events == []
+    lab.send(b"p2", "legit:web")
+    assert lab.b is not None
+    first = lab.events[0]
+    assert (first.kind, first.node, first.label, dict(first.data)) == (
+        TraceKind.ARP_UPDATE,
+        "a",
+        "legit:web",
+        {"change": "expired", "iface": "eth0", "ip": str(B), "mac": str(lab.b.eth0.mac)},
+    )
+    assert ("eth0", B) not in lab.a.arp.entries
+    lab.sim.run()
+    assert [e.data["change"] for e in lab.events if e.kind == TraceKind.ARP_UPDATE and e.node == "a"] == [
+        "expired",
+        "new",
+    ]
+
+
+def test_an_expired_but_stored_entry_is_updated_in_place() -> None:
+    lab = Lab()
+    lab.send(b"p1", "legit:web")
+    lab.sim.run()
+    lab.sim.run(until_ns=lab.sim.now + 61 * NS_PER_SECOND)
+    lab.events.clear()
+    assert lab.b is not None
+    # A third-party message still finds the stored entry (RFC 826 merge): updated, no "expired".
+    other = IPv4Address("10.0.0.50")
+    lab.a.arp.handle(lab.a.eth0, ARP(ArpOp.REQUEST, lab.b.eth0.mac, B, MacAddress(bytes(6)), other))
+    assert [e.data["change"] for e in lab.events] == ["updated"]
+    assert lab.a.arp.lookup("eth0", B) == lab.b.eth0.mac

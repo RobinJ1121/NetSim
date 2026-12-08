@@ -7,16 +7,24 @@ test_analysis_mvp.py.
 from pathlib import Path
 
 import pytest
+import yaml
 
-from helpers.mvp import full_mvp_run
+from helpers.mvp import MVP, full_mvp_run
 from netsim.analysis import FlowWindow, Report, render_markdown
+from netsim.core import TraceEvent, TraceHasher, TraceKind
+from netsim.run import run_scenario
+from netsim.sdk import discover_attacks
+from netsim.topology import parse_scenario
 
 pytestmark = pytest.mark.slow
 
 # Pinned on Python 3.12 and 3.13: both must simulate bit for bit the same. A change here means
 # the simulation or the trace format changed. If that is intended, take the new hash from
 # `uv run netsim run scenarios/mvp_dos.yaml` and update EXAMPLE_REPORT the same way.
-GOLDEN_TRACE_HASH = "c3ef06959f8edb12f8bd07d2edd9e5ae0d43953e14fd7b09aec99a9855b11b70"
+GOLDEN_TRACE_HASH = "0a577f7a7276d85f846a0d0e80052045e18e83bfb42698a1ead05a9a1a0a2dc6"
+# Trace format 2 (#59) only added arp_update / mac_update events: without them the trace is
+# exactly the format-1 trace. test_format_2_only_adds_table_events keeps that justification.
+FORMAT_1_TRACE_HASH = "c3ef06959f8edb12f8bd07d2edd9e5ae0d43953e14fd7b09aec99a9855b11b70"
 EXAMPLE_REPORT = Path(__file__).parents[2] / "docs" / "examples" / "mvp_dos_report.md"
 
 
@@ -88,3 +96,26 @@ def test_trace_hash_matches_the_pinned_value() -> None:
 
 def test_example_report_in_the_docs_is_current() -> None:
     assert EXAMPLE_REPORT.read_text(encoding="utf-8") == render_markdown(with_rule_10())
+
+
+def test_format_2_only_adds_table_events() -> None:
+    without_tables = TraceHasher()
+    table_events: list[TraceEvent] = []
+
+    def split(event: TraceEvent) -> None:
+        if event.kind in (TraceKind.ARP_UPDATE, TraceKind.MAC_UPDATE):
+            table_events.append(event)
+        else:
+            without_tables(event)
+
+    scenario = parse_scenario(yaml.safe_load(MVP.read_text()), str(MVP))
+    attacks = discover_attacks((), use_entry_points=False).attacks
+    result = run_scenario(scenario, attacks, source=str(MVP), trace=split)
+    assert result.trace_hash == GOLDEN_TRACE_HASH
+    assert without_tables.hexdigest() == FORMAT_1_TRACE_HASH
+    # Three switch entries and six ARP entries are learned; in 20 s nothing expires or moves.
+    changes = sorted((e.node, str(e.kind), str(e.data["change"])) for e in table_events)
+    assert changes == sorted(
+        [("sw1", "mac_update", "learned")] * 3
+        + [(n, "arp_update", "new") for n in ("fw1", "fw1", "client", "server", "fw1", "attacker")]
+    )

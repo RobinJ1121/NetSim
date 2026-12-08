@@ -22,6 +22,8 @@ class TraceKind(StrEnum):
     FLOW_RX = "flow_rx"  # ... and received the reply to it
     FINDING = "finding"  # reported by an attack plugin
     ATTACK_LOG = "attack_log"
+    ARP_UPDATE = "arp_update"  # a device's ARP cache changed (ARCHITECTURE §4.3)
+    MAC_UPDATE = "mac_update"  # a switch's MAC table changed
 
 
 @dataclass(slots=True, frozen=True)

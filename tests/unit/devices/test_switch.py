@@ -106,3 +106,42 @@ def test_derived_macs_are_deterministic_unicast_and_local() -> None:
     assert Switch(FrameContext(sim), "sw1").interfaces["p1"].mac == mac
     with pytest.raises(ValueError, match="invalid port count"):
         Switch(FrameContext(sim), "sw2", ports=0)
+
+
+def mac_events(lab: Lab) -> list[dict[str, object]]:
+    return [dict(e.data) for e in lab.events if e.kind == TraceKind.MAC_UPDATE]
+
+
+def test_learning_and_port_moves_are_reported_but_refreshes_are_not() -> None:
+    lab = Lab()
+    lab.send("h1", MAC["h2"], b"1")
+    lab.send("h2", MAC["h1"], b"2")
+    lab.send("h1", MAC["h2"], b"3")  # refresh on the same port
+    h1, h2 = str(MAC["h1"]), str(MAC["h2"])
+    assert mac_events(lab) == [
+        {"change": "learned", "mac": h1, "port": "p1"},
+        {"change": "learned", "mac": h2, "port": "p2"},
+    ]
+    lab.events.clear()
+    lab.hosts["h3"].send(Ethernet(MAC["h2"], MAC["h1"], 0x88B5, b"moved").pack())  # h1 now behind p3
+    lab.sim.run()
+    assert mac_events(lab) == [{"change": "moved", "mac": h1, "port": "p3", "old_port": "p1"}]
+    assert lab.sw.mac_table[MAC["h1"]] == "p3"
+
+
+def test_aging_is_reported_when_forwarding_drops_the_entry() -> None:
+    lab = Lab(mac_aging_ns=NS_PER_SECOND)
+    lab.send("h1", MAC["h2"], b"learn")
+    lab.sim.run(until_ns=lab.sim.now + 2 * NS_PER_SECOND)
+    lab.events.clear()
+    # Reading is free of side effects: the aged entry stays stored and nothing is reported.
+    assert lab.sw.mac_table == {}
+    assert lab.sw.lookup(MAC["h1"]) is None
+    assert MAC["h1"] in lab.sw.entries
+    assert lab.events == []
+    lab.send("h2", MAC["h1"], b"flood again")
+    assert mac_events(lab) == [
+        {"change": "learned", "mac": str(MAC["h2"]), "port": "p2"},
+        {"change": "aged", "mac": str(MAC["h1"]), "port": "p1"},
+    ]
+    assert MAC["h1"] not in lab.sw.entries

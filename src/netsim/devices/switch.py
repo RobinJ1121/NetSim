@@ -1,6 +1,6 @@
 """Learning Ethernet switch. Switching is a hardware path: no CPU queue."""
 
-from netsim.core import NS_PER_SECOND
+from netsim.core import NS_PER_SECOND, TraceKind
 from netsim.devices.node import Node
 from netsim.net import FrameContext
 from netsim.packets import Ethernet, MacAddress, ParseError
@@ -24,16 +24,42 @@ class Switch(Node):
 
     @property
     def mac_table(self) -> dict[MacAddress, str]:
-        """Current (non-expired) MAC → port entries."""
-        return {mac: port for mac in list(self._table) if (port := self.lookup(mac)) is not None}
+        """Current (non-expired) MAC → port entries. Read-only."""
+        return {mac: port for mac in self._table if (port := self.lookup(mac)) is not None}
+
+    @property
+    def entries(self) -> dict[MacAddress, tuple[str, int]]:
+        """Stored entries, aged ones not yet dropped included: ``MAC -> (port, last seen ns)``.
+
+        The ports are exactly the state that the ``mac_update`` events describe.
+        """
+        return dict(self._table)
 
     def lookup(self, mac: MacAddress) -> str | None:
+        """Port of a live entry. Read-only: an aged entry stays stored until forwarding drops it."""
+        entry = self._table.get(mac)
+        if entry is None or self.sim.now - entry[1] > self.mac_aging_ns:
+            return None
+        return entry[0]
+
+    def _learn(self, mac: MacAddress, port: str) -> None:
+        # Refreshing on the same port is not reported: it happens for nearly every frame.
+        old = self._table.get(mac)
+        self._table[mac] = (port, self.sim.now)
+        if old is None:
+            self.trace(TraceKind.MAC_UPDATE, change="learned", mac=str(mac), port=port)
+        elif old[0] != port:
+            self.trace(TraceKind.MAC_UPDATE, change="moved", mac=str(mac), port=port, old_port=old[0])
+
+    def _out_port(self, mac: MacAddress) -> str | None:
+        """Forwarding lookup: drops an aged entry and reports it (``change=aged``)."""
         entry = self._table.get(mac)
         if entry is None:
             return None
         port, last_seen = entry
         if self.sim.now - last_seen > self.mac_aging_ns:
             del self._table[mac]
+            self.trace(TraceKind.MAC_UPDATE, change="aged", mac=str(mac), port=port)
             return None
         return port
 
@@ -44,8 +70,8 @@ class Switch(Node):
             self.parse_error(iface, exc)
             return
         if not eth.src.is_multicast:
-            self._table[eth.src] = (iface, self.sim.now)
-        out = None if eth.dst.is_multicast else self.lookup(eth.dst)
+            self._learn(eth.src, iface)
+        out = None if eth.dst.is_multicast else self._out_port(eth.dst)
         if out is None:
             for name, port in self.interfaces.items():
                 if name != iface and port.link is not None:

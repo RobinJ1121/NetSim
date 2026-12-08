@@ -44,7 +44,7 @@
 - Abgeleitete Seeds (pro Angriff, pro Traffic-Flow, pro Gerät) entstehen aus `int.from_bytes(sha256(f"{seed}:{scope}:{name}").digest()[:8], "big")`. Nie `hash()` (abhängig von `PYTHONHASHSEED`).
 - Keine Iteration über `set`s oder unsortierte Strukturen, wenn die Reihenfolge Events beeinflusst; Gleichzeitigkeit wird über den Sequenzzähler der Event-Queue aufgelöst.
 - Trace-Hash: kanonisches JSON pro Event (`sort_keys=True`, `separators=(",", ":")`, Zeiten als `int` ns, keine Floats) → SHA-256. Ein `TraceHasher`-Subscriber berechnet ihn im Speicher; die JSONL-Datei ist dafür nicht nötig. Die CI vergleicht den Hash zwischen Python 3.12 und 3.13.
-  Festlegungen (#5): Felder mit `None` und leere `data` fehlen im JSON, Frame-Bytes stehen als Hex-String in `frame`, Floats werden abgelehnt. Der Hash läuft über `Zeile + "\n"` je Event und entspricht damit SHA-256 der JSONL-Datei ohne ihre Kopfzeile `{"format":"netsim-trace","version":1}`. Subscriber dürfen selbst keine Events senden.
+  Festlegungen (#5): Felder mit `None` und leere `data` fehlen im JSON, Frame-Bytes stehen als Hex-String in `frame`, Floats werden abgelehnt. Der Hash läuft über `Zeile + "\n"` je Event und entspricht damit SHA-256 der JSONL-Datei ohne ihre Kopfzeile `{"format":"netsim-trace","version":2}` (Version 2 seit #59: `arp_update`, `mac_update`). Subscriber dürfen selbst keine Events senden.
 
 ## 3. Modulübersicht
 
@@ -118,7 +118,7 @@ sequenceDiagram
   end
 ```
 
-Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`; ab 2b `arp_update`, `mac_update`, §4.3) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
+Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`, `arp_update`, `mac_update` (§4.3)) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
 
 Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur durch Link-Bandbreite und Egress-Queues begrenzt. Router, Firewalls und Hosts haben eine CPU-Queue; Default-`cpu_pps` pro Gerätetyp: Host 2 000, Router 50 000, Firewall 50 000 (im Szenario überschreibbar).
 
@@ -157,12 +157,26 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
 
 **Offen:** Geräte-Crash (`device_crash`, Knoten down für `restart_time`) ist noch nicht umgesetzt; das Abfangen von Exceptions würde Programmierfehler verstecken. Geplant zusammen mit dem Fuzzer (Phase 3).
 
-### 4.3 Schritt-Modus und Tabellen-Events (Phase 2b, geplant)
+### 4.3 Schritt-Modus und Tabellen-Events (Phase 2b)
 
 - **Aufzeichnen statt live (ADR 0003):** Ein Lauf wird vollständig simuliert, die UI navigiert im Trace vor und zurück. Jede Änderung an Topologie oder Konfiguration simuliert neu von vorn. Nutzeraktionen (z. B. Ping) stehen mit Sim-Zeitpunkt im Szenario, damit der Trace-Hash deterministisch bleibt.
-- **Tabellen-Events:** Geräte melden Änderungen dynamischer Tabellen als `arp_update` (ARP-Cache: Eintrag neu, aktualisiert, abgelaufen) und `mac_update` (MAC-Tabelle: gelernt, Port gewechselt, gealtert). `replay` baut daraus den Zustand zu jedem Event-Index nach. Die genauen Felder legt das Issue fest.
+- **Tabellen-Events (umgesetzt, #59):** Geräte melden jede Änderung ihrer dynamischen Tabellen; `replay` baut daraus den Zustand zu jedem Event-Index nach. Die Events tragen Trace-ID, Label und `cause` des Frames, der die Änderung ausgelöst hat; ein `expired` aus einem Sendepfad ohne Frame (z. B. Timer eines Traffic-Generators) bekommt wie jedes Event dort eine eigene Trace-ID.
+
+  | Event | `data` | wann |
+  |---|---|---|
+  | `arp_update` | `change=new`, `iface`, `ip`, `mac`, `expires_ns` | ARP-Nachricht legt einen Eintrag an (Request an uns, Reply) |
+  | | `change=updated`, …, `old_mac` nur bei MAC-Wechsel | bestehender Eintrag neu gelernt, auch reine TTL-Auffrischung |
+  | | `change=expired`, `iface`, `ip`, `mac` | abgelaufener Eintrag wird im Sendepfad entfernt |
+  | `mac_update` | `change=learned`, `mac`, `port` | neue Quell-MAC |
+  | | `change=moved`, `mac`, `port`, `old_port` | Quell-MAC an einem anderen Port |
+  | | `change=aged`, `mac`, `port` | gealterter Eintrag wird beim Weiterleiten entfernt |
+
+  - **Ablauf wird gemeldet, wenn das Gerät ihn bemerkt**, nicht per Timer: Es kommen keine Events in die Queue, Läufe bis zur leeren Queue enden wie zuvor. Bis dahin bleibt ein abgelaufener Eintrag gespeichert; der Trace beschreibt genau diesen gespeicherten Zustand (`Arp.entries`, `Switch.entries`). `expires_ns` erlaubt der UI, veraltete ARP-Einträge zu markieren. Ein abgelaufener, noch gespeicherter Eintrag, der neu gelernt wird, ergibt `updated` bzw. (Switch) `moved` oder nichts.
+  - **Lesen hat keine Nebenwirkung:** `Arp.lookup`, `Switch.lookup`, `Switch.mac_table` und `view.arp_lookup` filtern abgelaufene Einträge nur aus; entfernen und melden darf nur der Datenpfad (`Arp.send_ip`, `Switch.process`).
+  - **Auffrischen am selben Port meldet der Switch nicht** (sonst ein Event pro Frame); ARP-Nachrichten sind selten, jede Auffrischung kommt als `updated`.
+  - Hub (lernt nichts) und Firewall (ARP über `Router`) brauchen keinen eigenen Code.
 - **Statische Konfiguration** (Routing-Tabelle inkl. direkt verbundener Netze) kommt nicht in den Trace; das Backend liest sie aus dem gebauten Netz.
-- **Trace-Format Version 2:** Die neuen Events ändern den Trace und damit den festgeschriebenen Hash (§5). Hash und Format-Version werden im selben PR aktualisiert und begründet.
+- **Trace-Format Version 2 (umgesetzt, #59):** Die Kopfzeile trägt `"version":2`. Die Änderung ist rein additiv: Ohne `arp_update`/`mac_update` ergibt der MVP-Trace genau den Hash von Version 1 (Test in `test_mvp_acceptance.py`); der Report bleibt byte-gleich.
 - **Hub (umgesetzt, #58):** Repeater auf Schicht 1 ohne MAC-Learning und ohne CPU-Queue; jeder Frame geht im Moment des Empfangs an alle anderen Ports mit Link. Der Hub parst nicht: Auch ungültige Bytes werden weitergegeben, er erzeugt weder `parse_error` noch `drop` und keine eigenen Events, nur `frame_rx`/`frame_tx` seiner Ports. Kein Kollisionsmodell (CSMA/CD) und kein Schleifenschutz: Eine Schleife aus Hubs flutet bis zum Ende des Szenarios, wie Broadcasts in einer Switch-Schleife.
 
 ## 5. Topologie-/Szenario-Format (Beispiel MVP)
