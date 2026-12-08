@@ -13,7 +13,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from netsim import __version__
-from netsim.analysis import Report, render_markdown
+from netsim.analysis import PathTracer, Report, describe, render_markdown
 from netsim.analysis.markdown import percent
 from netsim.core import JsonlTraceWriter
 from netsim.run import RunResult, run_scenario
@@ -173,6 +173,43 @@ def validate(scenario: Annotated[Path, typer.Argument(help="Path to a scenario Y
         f"{len(spec.links)} links, {len(spec.traffic)} flows, {len(spec.attacks)} attacks, "
         f"duration {format_duration(spec.duration)}"
     )
+
+
+@app.command("trace")
+def trace_action(
+    scenario: Annotated[Path, typer.Argument(help="Path to a scenario YAML file.")],
+    action: Annotated[str, typer.Argument(help="Id of an action in the scenario's 'actions'.")],
+    plugins: PluginsOption = DEFAULT_PLUGIN_DIR,
+) -> None:
+    """Simulate a scenario and print the path of one user action (e.g. a ping)."""
+    try:
+        spec = load_scenario(scenario)
+    except ScenarioError as exc:
+        _print_problems(scenario, exc)
+        raise typer.Exit(code=1) from None
+    if action not in {a.id for a in spec.actions}:
+        known = ", ".join(a.id for a in spec.actions) or "none"
+        console.print(f"[red]✗[/] no action {escape(action)!r} in {escape(str(scenario))} (known: {known})")
+        raise typer.Exit(code=1)
+    tracer = PathTracer(action)
+    try:
+        run_scenario(
+            spec,
+            discover_attacks((plugins,)).attacks,
+            engines=discover_engines().factories,
+            source=str(scenario),
+            trace=tracer,
+        )
+    except ScenarioError as exc:
+        _print_problems(scenario, exc)
+        raise typer.Exit(code=1) from None
+    table = Table("Time", "Node", "Event", "Trace", "Cause", "Details")
+    for event in tracer.events:
+        ms, rest = divmod(event.time_ns, 1_000_000)
+        cells = (f"{ms}.{rest // 1000:03d} ms", event.node, str(event.kind))
+        ids = (str(event.trace_id), "" if event.cause is None else str(event.cause))
+        table.add_row(*(escape(c) for c in (*cells, *ids, describe(event))))
+    console.print(table)
 
 
 @app.command()

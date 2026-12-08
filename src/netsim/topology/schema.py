@@ -184,6 +184,25 @@ class AttackSpec(_Model):
         return self.id or self.plugin
 
 
+class PingAction(_Model):
+    """A user action (ADR 0003): ``from`` sends one ICMP echo request to ``to`` at ``at``.
+
+    Everything it causes is labelled ``action:<id>`` and hangs off one ``action`` trace event
+    through the ``cause`` chain.
+    """
+
+    id: Name
+    type: Literal["ping"]
+    at: Duration
+    from_: Name = Field(alias="from")
+    to: IPv4Address
+    payload_size: int = Field(default=32, ge=0, le=1472, description="ICMP echo data in bytes")
+
+
+# Becomes a union with ``type`` as discriminator once there is a second action (UDP, #40).
+ActionSpec = PingAction
+
+
 class Scenario(_Model):
     name: str = Field(min_length=1)
     seed: int = Field(ge=0)
@@ -192,10 +211,11 @@ class Scenario(_Model):
     links: list[LinkSpec] = []
     traffic: list[TrafficFlow] = []
     attacks: list[AttackSpec] = []
+    actions: list[ActionSpec] = Field(default=[], description="user actions at a sim time, e.g. ping")
 
     @model_validator(mode="after")
     def _cross_checks(self) -> Self:
-        errors = self._link_errors() + self._ip_errors() + self._reference_errors()
+        errors = self._link_errors() + self._ip_errors() + self._reference_errors() + self._action_errors()
         if errors:
             raise ValueError("\n".join(errors))
         return self
@@ -249,4 +269,17 @@ class Scenario(_Model):
         for attack_id, n in Counter(attack.attack_id for attack in self.attacks).items():
             if n > 1:
                 errors.append(f"attacks: id {attack_id!r} is used {n} times; set a unique 'id'")
+        return errors
+
+    def _action_errors(self) -> list[str]:
+        errors: list[str] = []
+        hosts = ", ".join(HOST_TYPES)
+        for i, action in enumerate(self.actions):
+            if not isinstance(self.nodes.get(action.from_), HostNode):
+                errors.append(f"actions.{i}: 'from' must be a host ({hosts}), got {action.from_!r}")
+            if action.at >= self.duration:
+                errors.append(f"actions.{i}: 'at' is not before the end of the scenario")
+        for action_id, n in Counter(action.id for action in self.actions).items():
+            if n > 1:
+                errors.append(f"actions: duplicate id {action_id!r}")
         return errors

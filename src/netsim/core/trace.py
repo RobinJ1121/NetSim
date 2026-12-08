@@ -24,6 +24,7 @@ class TraceKind(StrEnum):
     ATTACK_LOG = "attack_log"
     ARP_UPDATE = "arp_update"  # a device's ARP cache changed (ARCHITECTURE §4.3)
     MAC_UPDATE = "mac_update"  # a switch's MAC table changed
+    ACTION = "action"  # a user action from the scenario started (root of its cause chain)
 
 
 @dataclass(slots=True, frozen=True)

@@ -3,11 +3,13 @@
 from netsim.topology.build import Network, build_network
 from netsim.topology.loader import ScenarioError, load_scenario, parse_scenario, scenario_json_schema
 from netsim.topology.schema import (
+    ActionSpec,
     AttackSpec,
     FirewallNode,
     HostNode,
     HubNode,
     LinkSpec,
+    PingAction,
     Pos,
     RouterNode,
     Scenario,
@@ -24,12 +26,14 @@ from netsim.topology.units import (
 )
 
 __all__ = [
+    "ActionSpec",
     "AttackSpec",
     "FirewallNode",
     "HostNode",
     "HubNode",
     "LinkSpec",
     "Network",
+    "PingAction",
     "Pos",
     "RouterNode",
     "Scenario",
