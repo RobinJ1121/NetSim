@@ -10,7 +10,7 @@ from netsim.firewall import EngineFactory
 from netsim.sdk import AttackRunner
 from netsim.sdk.runner import AttackClass
 from netsim.topology import Scenario, build_network
-from netsim.traffic import attach_traffic
+from netsim.traffic import attach_actions, attach_traffic
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,7 +28,7 @@ def run_scenario(
     source: str = "<scenario>",
     trace: Subscriber | None = None,
 ) -> RunResult:
-    """Build the network, schedule traffic and attacks and simulate ``scenario.duration``.
+    """Build the network, schedule traffic, user actions and attacks and simulate ``scenario.duration``.
 
     ``attacks`` and ``engines`` come from plugin discovery; ``trace`` (e.g. a
     :class:`~netsim.core.JsonlTraceWriter`) additionally receives every event. Problems in the
@@ -42,6 +42,7 @@ def run_scenario(
         if subscriber is not None:
             net.sim.bus.subscribe(subscriber)
     attach_traffic(net)
+    attach_actions(net)
     AttackRunner(net, attacks, source).schedule()
     net.sim.run(until_ns=scenario.duration)
     return RunResult(metrics.report(now_ns=net.sim.now), hasher.hexdigest(), hasher.count)

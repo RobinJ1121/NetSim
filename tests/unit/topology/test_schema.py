@@ -141,3 +141,28 @@ def test_pos_on_every_node_type(node: str, pos: dict[str, int]) -> None:
 def test_invalid_pos(pos: object, message: str) -> None:
     found = problems(_mutate("nodes/sw1/pos", pos))
     assert any(message in line for line in found), found
+
+
+def test_ping_actions() -> None:
+    data = mvp_data()
+    data["actions"] = [{"id": "ping1", "type": "ping", "at": "2s", "from": "client", "to": "10.0.2.10"}]
+    (action,) = Scenario.model_validate(data).actions
+    assert (action.id, action.at, action.from_, str(action.to), action.payload_size) == (
+        "ping1",
+        2 * 10**9,
+        "client",
+        "10.0.2.10",
+        32,
+    )
+    ping = {"type": "ping", "to": "10.0.2.10"}
+    data["actions"] = [
+        {**ping, "id": "a", "at": "1s", "from": "sw1"},
+        {**ping, "id": "a", "at": "20s", "from": "client"},
+    ]
+    assert problems(data) == [
+        ": actions.0: 'from' must be a host (host, pc, server), got 'sw1'",
+        ": actions.1: 'at' is not before the end of the scenario",
+        ": actions: duplicate id 'a'",
+    ]
+    data["actions"] = [{**ping, "id": "a", "at": "1s", "from": "client", "type": "udp"}]
+    assert any(p.startswith("actions.0.type") for p in problems(data))

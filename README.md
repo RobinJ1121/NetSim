@@ -22,7 +22,7 @@ uv sync
 uv run netsim run scenarios/mvp_dos.yaml
 ```
 
-Der Lauf schreibt `runs/<timestamp>/report.json` und `report.md` (mit `--trace` zusätzlich `trace.jsonl`). Mit `--watch` startet der Lauf bei jeder Änderung des Szenarios oder eines Plugins in `plugins/` neu. `uv run netsim attacks list` zeigt alle verfügbaren Angriffe, `uv run netsim validate <datei>` prüft ein Szenario.
+Der Lauf schreibt `runs/<timestamp>/report.json` und `report.md` (mit `--trace` zusätzlich `trace.jsonl`). Mit `--watch` startet der Lauf bei jeder Änderung des Szenarios oder eines Plugins in `plugins/` neu. `uv run netsim attacks list` zeigt alle verfügbaren Angriffe, `uv run netsim validate <datei>` prüft ein Szenario. `uv run netsim trace <datei> <aktion>` zeigt den Weg einer Nutzeraktion (z. B. eines Pings aus `actions`) durchs Netz.
 
 ## Beispiel-Report
 Der Report des MVP-Szenarios mit Regel 10: [`docs/examples/mvp_dos_report.md`](docs/examples/mvp_dos_report.md). Die Firewall verwirft den ganzen UDP-Flood, der legitime Traffic bleibt zu 100 % verfügbar. Ohne Regel 10 fällt die Verfügbarkeit während des Angriffs auf 0,4 %.

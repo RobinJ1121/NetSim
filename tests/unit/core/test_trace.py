@@ -106,7 +106,7 @@ def test_jsonl_writer_header_lines_and_hash() -> None:
     for event in GOLDEN_EVENTS:
         writer(event)
     header, body = buf.getvalue().split("\n", 1)
-    assert header == trace_header() == '{"format":"netsim-trace","version":2}'
+    assert header == trace_header() == '{"format":"netsim-trace","version":3}'
     lines = body.splitlines()
     assert [TraceEvent.from_json(line) for line in lines] == GOLDEN_EVENTS
     assert hashlib.sha256(body.encode("ascii")).hexdigest() == _hash(GOLDEN_EVENTS)

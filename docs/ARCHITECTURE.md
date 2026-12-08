@@ -44,7 +44,7 @@
 - Abgeleitete Seeds (pro Angriff, pro Traffic-Flow, pro Gerät) entstehen aus `int.from_bytes(sha256(f"{seed}:{scope}:{name}").digest()[:8], "big")`. Nie `hash()` (abhängig von `PYTHONHASHSEED`).
 - Keine Iteration über `set`s oder unsortierte Strukturen, wenn die Reihenfolge Events beeinflusst; Gleichzeitigkeit wird über den Sequenzzähler der Event-Queue aufgelöst.
 - Trace-Hash: kanonisches JSON pro Event (`sort_keys=True`, `separators=(",", ":")`, Zeiten als `int` ns, keine Floats) → SHA-256. Ein `TraceHasher`-Subscriber berechnet ihn im Speicher; die JSONL-Datei ist dafür nicht nötig. Die CI vergleicht den Hash zwischen Python 3.12 und 3.13.
-  Festlegungen (#5): Felder mit `None` und leere `data` fehlen im JSON, Frame-Bytes stehen als Hex-String in `frame`, Floats werden abgelehnt. Der Hash läuft über `Zeile + "\n"` je Event und entspricht damit SHA-256 der JSONL-Datei ohne ihre Kopfzeile `{"format":"netsim-trace","version":2}` (Version 2 seit #59: `arp_update`, `mac_update`). Subscriber dürfen selbst keine Events senden.
+  Festlegungen (#5): Felder mit `None` und leere `data` fehlen im JSON, Frame-Bytes stehen als Hex-String in `frame`, Floats werden abgelehnt. Der Hash läuft über `Zeile + "\n"` je Event und entspricht damit SHA-256 der JSONL-Datei ohne ihre Kopfzeile `{"format":"netsim-trace","version":3}` (Version 2 seit #59: `arp_update`, `mac_update`; Version 3 seit #60: `action`). Subscriber dürfen selbst keine Events senden.
 
 ## 3. Modulübersicht
 
@@ -84,7 +84,7 @@ flowchart LR
 | `sdk` | `Attack`-Basisklasse, `AttackContext`, `NetworkView`, Plugin-Loader, Import-Guard |
 | `attacks` | Builtins: `udp_flood` (P1), `syn_flood`, `ddos` (P2a), `fw_probe`, `fuzzer` (P3) |
 | `analysis` | Metrik-Aggregation, Report-Builder |
-| `cli` | `netsim run`, `netsim validate`, `netsim schema`, `netsim attacks list` (Typer + Rich); `netsim ui` ab Phase 2b |
+| `cli` | `netsim run`, `netsim trace`, `netsim validate`, `netsim schema`, `netsim attacks list` (Typer + Rich); `netsim ui` ab Phase 2b |
 | `run` | `run_scenario()`: ein Lauf end-to-end (Netz, Traffic, Angriffe, `Metrics`, Trace-Hash); vom CLI genutzt, später von #22 und der API |
 | `replay` | Phase 2b: liest einen aufgezeichneten Trace und rekonstruiert Paketwege (`cause`-Kette) und Tabellenzustände (ARP, MAC) zu einem Event-Index; reine Python-Logik, von der API genutzt (ADR 0003) |
 | `api`, `web/` | Phase 2b: FastAPI (nur `127.0.0.1`) + Svelte + Cytoscape.js; Topologie-Editor lädt und speichert die Szenario-YAML, Schritt-Modus mit animierten Paketen und Geräte-Tabellen. Die UI wird gemeinsam entworfen. |
@@ -118,7 +118,7 @@ sequenceDiagram
   end
 ```
 
-Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`, `arp_update`, `mac_update` (§4.3)) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
+Jeder Schritt emittiert ein `TraceEvent` (`frame_tx`, `frame_rx`, `drop{reason}`, `acl_hit{rule_id, action}`, `parse_error`, `device_crash`, `service_rx`, `service_tx`, `flow_tx`, `flow_rx`, `finding`, `attack_log`, `arp_update`, `mac_update`, `action` (§4.3)) mit `trace_id`, Sim-Zeit, Knoten und Ground-Truth-Label.
 
 Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur durch Link-Bandbreite und Egress-Queues begrenzt. Router, Firewalls und Hosts haben eine CPU-Queue; Default-`cpu_pps` pro Gerätetyp: Host 2 000, Router 50 000, Firewall 50 000 (im Szenario überschreibbar).
 
@@ -175,6 +175,7 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
   - **Lesen hat keine Nebenwirkung:** `Arp.lookup`, `Switch.lookup`, `Switch.mac_table` und `view.arp_lookup` filtern abgelaufene Einträge nur aus; entfernen und melden darf nur der Datenpfad (`Arp.send_ip`, `Switch.process`).
   - **Auffrischen am selben Port meldet der Switch nicht** (sonst ein Event pro Frame); ARP-Nachrichten sind selten, jede Auffrischung kommt als `updated`.
   - Hub (lernt nichts) und Firewall (ARP über `Router`) brauchen keinen eigenen Code.
+- **Nutzeraktionen (umgesetzt, #60):** Zum Zeitpunkt `at` emittiert der Host ein `action`-Event (`data`: `id`, `type`, `dst`; Label `action:<id>`) und sendet den Ping mit diesem Event als Ursache. ARP-Request, das wartende IP-Paket, Retries, Weiterleitungen, `acl_hit`/`drop`, Tabellen-Events und die Antwort hängen damit alle über `cause` an dieser Wurzel. `analysis.PathTracer(action_id)` (Subscriber) bzw. `packet_path(events, action_id)` sammelt in einem Durchlauf jedes Event, dessen `trace_id` schon zum Pfad gehört oder dessen `cause` darauf zeigt; `netsim trace SZENARIO AKTION` zeigt den Pfad als Tabelle. `Metrics` zählt `action:`-Labels als `infra`: Ein Test-Ping vom Angreifer, der an Regel 10 endet, ist kein False Positive. Szenarien ohne `actions` ergeben denselben Trace wie zuvor.
 - **Statische Konfiguration** (Routing-Tabelle inkl. direkt verbundener Netze) kommt nicht in den Trace; das Backend liest sie aus dem gebauten Netz.
 - **Trace-Format Version 2 (umgesetzt, #59):** Die Kopfzeile trägt `"version":2`. Die Änderung ist rein additiv: Ohne `arp_update`/`mac_update` ergibt der MVP-Trace genau den Hash von Version 1 (Test in `test_mvp_acceptance.py`); der Report bleibt byte-gleich.
 - **Hub (umgesetzt, #58):** Repeater auf Schicht 1 ohne MAC-Learning und ohne CPU-Queue; jeder Frame geht im Moment des Empfangs an alle anderen Ports mit Link. Der Hub parst nicht: Auch ungültige Bytes werden weitergegeben, er erzeugt weder `parse_error` noch `drop` und keine eigenen Events, nur `frame_rx`/`frame_tx` seiner Ports. Kein Kollisionsmodell (CSMA/CD) und kein Schleifenschutz: Eine Schleife aus Hubs flutet bis zum Ende des Szenarios, wie Broadcasts in einer Switch-Schleife.
@@ -241,8 +242,7 @@ attacks:
 - Hub (#58): `type: hub` mit `ports: N` (Default 4, 1…1024) wie beim Switch, Ports `p1…pN`, keine IP-Felder. Gebaut wird ein `Hub` (§4.3).
 - `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
 
-**Geplant für Phase 2b (ADR 0003):**
-- Nutzeraktionen mit Sim-Zeitpunkt (z. B. Ping von einem Host an eine IP); das Format legt das Engine-Issue zu #40 fest.
+- Nutzeraktionen (#60, ADR 0003): `actions: [{id, type: ping, at, from, to, payload_size}]`. `from` ist ein Host, `at` liegt vor dem Szenario-Ende, `id` ist eindeutig, `payload_size` hat den Default 32 (0…1472). Jede Aktion sendet genau einen ICMP Echo Request (`ident` = Position in der Liste + 1, `seq` 1). Weitere Typen (UDP, #40) kommen als Union über `type` dazu. Ablauf und Trace siehe §4.3.
 
 ## 6. Firewall
 
@@ -440,6 +440,7 @@ Ausgabe: `runs/<timestamp>/report.json` + `report.md` (P1), `report.html` (P2a),
 - Discovery-Fehler sind bei `run` nur Warnungen. Abgebrochen wird erst, wenn das Szenario ein fehlendes Plugin braucht (`ScenarioError`, Exit 1, der Run-Ordner wird wieder gelöscht). `netsim attacks list` endet bei Discovery-Fehlern mit Exit 1.
 - Exit-Code 0 heißt „Lauf ok“, unabhängig davon, wie gut die Firewall abschneidet.
 - `--watch` siehe §7.5 (Hot-Reload).
+- `netsim trace SZENARIO AKTION [--plugins plugins]` (#60) simuliert das Szenario und gibt den Pfad der Aktion aus (Zeit, Knoten, Event, Trace-ID, Ursache, Details mit Frame-Zusammenfassung); schreibt keinen Run-Ordner. Eine unbekannte Aktion ist Exit 1.
 
 **PCAP:** Da Frames echte Ethernet-Bytes mit Sim-Zeitstempel sind, ist ein PCAP-Writer (Linktype 1) ein reiner Trace-Subscriber mit ca. 50 Zeilen. Es ist keine Vorab-Architektur nötig, deshalb erst in Phase 3.
 
