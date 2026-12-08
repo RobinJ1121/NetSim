@@ -30,7 +30,7 @@ def test_errors_are_split_into_readable_lines() -> None:
         parse_scenario(data, "test.yaml")
     assert info.value.errors == [
         "links.0: unknown node 'sw9'",
-        "traffic.0: 'from' must be a host, got 'sw1'",
+        "traffic.0: 'from' must be a host (host, pc, server), got 'sw1'",
     ]
     assert info.value.source == "test.yaml"
 
@@ -87,7 +87,7 @@ def test_exported_json_schema_has_pos_on_every_node_type() -> None:
     defs = schema["$defs"]
     (node_union,) = schema["properties"]["nodes"]["patternProperties"].values()
     refs = node_union["discriminator"]["mapping"]
-    assert {"host", "switch", "router", "firewall"} <= refs.keys()
+    assert {"host", "pc", "server", "switch", "router", "firewall"} <= refs.keys()
     for ref in refs.values():
         node = defs[ref.removeprefix("#/$defs/")]
         assert node["properties"]["pos"]["anyOf"][0] == {"$ref": "#/$defs/Pos"}, node["title"]

@@ -77,13 +77,13 @@ def test_same_scenario_same_trace() -> None:
     assert trace() == trace()
 
 
-def _two_routers() -> dict[str, Any]:
+def _two_routers(kind: str = "host") -> dict[str, Any]:
     return {
         "name": "two-routers",
         "seed": 1,
         "duration": "1s",
         "nodes": {
-            "h1": {"type": "host", "ifaces": {"eth0": "10.0.1.10/24"}, "gateway": "10.0.1.1"},
+            "h1": {"type": kind, "ifaces": {"eth0": "10.0.1.10/24"}, "gateway": "10.0.1.1"},
             "r1": {
                 "type": "router",
                 "ifaces": {"lan": "10.0.1.1/24", "wan": "10.0.12.1/30"},
@@ -94,7 +94,7 @@ def _two_routers() -> dict[str, Any]:
                 "ifaces": {"wan": "10.0.12.2/30", "lan": "10.0.2.1/24"},
                 "routes": [{"prefix": "0.0.0.0/0", "via": "10.0.12.1"}],
             },
-            "h2": {"type": "host", "ifaces": {"eth0": "10.0.2.10/24"}, "gateway": "10.0.2.1"},
+            "h2": {"type": kind, "ifaces": {"eth0": "10.0.2.10/24"}, "gateway": "10.0.2.1"},
         },
         "links": [
             {"a": "h1.eth0", "b": "r1.lan", "bandwidth": "1Gbps", "latency": "1ms"},
@@ -104,8 +104,10 @@ def _two_routers() -> dict[str, Any]:
     }
 
 
-def test_static_routes_from_the_scenario() -> None:
-    net = build_network(parse_scenario(_two_routers()))
+@pytest.mark.parametrize("kind", ["host", "pc", "server"])
+def test_static_routes_from_the_scenario(kind: str) -> None:
+    net = build_network(parse_scenario(_two_routers(kind)))
+    assert type(net.nodes["h2"]) is Host
     h1: Host = net.host("h1")
     got: list[tuple[IPv4Address, int]] = []
     h1.on_icmp = lambda ip, msg: got.append((ip.src, msg.type))
