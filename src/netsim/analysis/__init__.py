@@ -2,7 +2,7 @@
 
 from netsim.analysis.markdown import render_markdown
 from netsim.analysis.metrics import Metrics, attack_windows, label_class
-from netsim.analysis.path import PathTracer, describe, packet_path
+from netsim.analysis.path import CauseTree, PathTracer, describe, packet_path
 from netsim.analysis.report import (
     AttackReport,
     DropCount,
@@ -20,6 +20,7 @@ from netsim.analysis.report import (
 
 __all__ = [
     "AttackReport",
+    "CauseTree",
     "DropCount",
     "Finding",
     "FirewallReport",

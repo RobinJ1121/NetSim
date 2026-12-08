@@ -1,4 +1,5 @@
-"""ARP caches and MAC tables at any event index, rebuilt from ``arp_update``/``mac_update`` (#61)."""
+"""A recorded trace at any event index: ARP caches and MAC tables from ``arp_update``/``mac_update``,
+packet paths from the ``cause`` chain (#61)."""
 
 from bisect import bisect_left
 from collections.abc import Mapping, Sequence
@@ -7,6 +8,7 @@ from ipaddress import IPv4Address
 
 from netsim.core import TraceEvent, TraceKind
 from netsim.packets import MacAddress
+from netsim.replay.paths import Hop, find_action, hops_below
 
 _TABLE_KINDS = (TraceKind.ARP_UPDATE, TraceKind.MAC_UPDATE)
 
@@ -42,14 +44,16 @@ class Replay:
 
     Index ``k`` means "after the first ``k`` events": ``0 <= k <= len(replay)``, ``k = 0`` is the
     start of the run. Only table events are indexed, so :meth:`tables_at` costs time in the number
-    of table changes before ``k``, not in the length of the trace.
+    of table changes before ``k``, not in the length of the trace. Paths are computed per action
+    on first use.
     """
 
-    __slots__ = ("_events", "_table_positions")
+    __slots__ = ("_events", "_paths", "_table_positions")
 
     def __init__(self, events: Sequence[TraceEvent]) -> None:
         self._events = list(events)
         self._table_positions = [i for i, e in enumerate(self._events) if e.kind in _TABLE_KINDS]
+        self._paths: dict[str, list[Hop]] = {}
 
     def __len__(self) -> int:
         return len(self._events)
@@ -58,14 +62,33 @@ class Replay:
     def events(self) -> Sequence[TraceEvent]:
         return self._events
 
+    def path(self, action_id: str) -> list[Hop]:
+        """Every hop of the user action ``action_id``, ordered by start; ``KeyError`` if unknown.
+
+        A flood is one hop per port (each send attempt has its own ``trace_id``). Computed in
+        one pass from the ``action`` event on and cached.
+        """
+        hops = self._paths.get(action_id)
+        if hops is None:
+            hops = self._paths[action_id] = hops_below(self._events, find_action(self._events, action_id))
+        return list(hops)
+
+    def hops_at(self, action_id: str, k: int) -> list[Hop]:
+        """The hops of :meth:`path` started within the first ``k`` events; see :meth:`Hop.state_at`."""
+        self._check(k)
+        return [hop for hop in self.path(action_id) if hop.start_index < k]
+
+    def _check(self, k: int) -> None:
+        if not 0 <= k <= len(self._events):
+            raise IndexError(f"event index {k} outside 0..{len(self._events)}")
+
     def tables_at(self, k: int) -> Tables:
         """ARP caches and MAC tables after the first ``k`` events.
 
         Raises ``IndexError`` for ``k`` outside ``0..len(self)`` and ``ValueError`` for a table
         event with an unknown ``change``.
         """
-        if not 0 <= k <= len(self._events):
-            raise IndexError(f"event index {k} outside 0..{len(self._events)}")
+        self._check(k)
         arp: dict[str, dict[tuple[str, IPv4Address], ArpEntry]] = {}
         mac: dict[str, dict[MacAddress, MacEntry]] = {}
         for pos in self._table_positions[: bisect_left(self._table_positions, k)]:
