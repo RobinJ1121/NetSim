@@ -23,7 +23,8 @@ class Hop:
     A send attempt dropped before it reached the wire (``no_route``, ``queue_full``,
     ``arp_timeout``, …) has no ``frame_tx``: then ``src.iface`` may be empty, ``frame`` is None
     and ``start_index`` is the drop. A drop after ``rx_index`` happened in the receiving device
-    (``not_for_me``, ``acl_deny``, …); ``parse_error`` counts as a drop with that reason.
+    (``not_for_me``, ``acl_deny``, or ``arp_timeout`` for a packet it sent because of this frame);
+    only the first drop counts. ``parse_error`` counts as a drop with that reason.
     """
 
     trace_id: int
@@ -69,7 +70,9 @@ def hops_below(events: Sequence[TraceEvent], root: int) -> list[Hop]:
             hops[event.trace_id] = Hop(event.trace_id, _port(event), i, frame=event.frame)
         elif event.kind == TraceKind.FRAME_RX and hop is not None:
             hops[event.trace_id] = replace(hop, dst=_port(event), rx_index=i)
-        elif event.kind in _ENDS:
+        elif event.kind in _ENDS and (hop is None or hop.drop_index is None):
+            # Only the first drop ends the hop: a deferred packet (ICMP error, reply waiting for
+            # ARP) keeps the received frame's trace_id and may be dropped again later.
             reason = str(event.data.get("reason", event.kind))
             if hop is None:
                 hop = Hop(event.trace_id, _port(event), i)
