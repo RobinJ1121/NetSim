@@ -79,9 +79,20 @@ class HostNode(_IpNode):
         return self
 
 
-class SwitchNode(_Node):
-    type: Literal["switch"]
+class _PortNode(_Node):
+    """A layer-1/2 device without IP addresses; its interfaces are ports ``p1…pN``."""
+
     ports: int = Field(default=4, ge=1, le=1024)
+
+
+class SwitchNode(_PortNode):
+    type: Literal["switch"]
+
+
+class HubNode(_PortNode):
+    """A repeater: every frame goes out on all other linked ports (no MAC learning)."""
+
+    type: Literal["hub"]
 
 
 class StaticRoute(_Model):
@@ -123,7 +134,8 @@ class FirewallNode(_RoutingNode):
         return self
 
 
-Node = Annotated[HostNode | SwitchNode | RouterNode | FirewallNode, Field(discriminator="type")]
+NodeSpec = HostNode | SwitchNode | HubNode | RouterNode | FirewallNode
+Node = Annotated[NodeSpec, Field(discriminator="type")]
 
 
 class LinkSpec(_Model):
@@ -190,7 +202,7 @@ class Scenario(_Model):
 
     def _ifaces(self, node: str) -> list[str]:
         spec = self.nodes[node]
-        if isinstance(spec, SwitchNode):
+        if isinstance(spec, _PortNode):
             return [f"p{i}" for i in range(1, spec.ports + 1)]
         return list(spec.ifaces)
 
@@ -214,7 +226,7 @@ class Scenario(_Model):
     def _ip_errors(self) -> list[str]:
         owners: dict[IPv4Address, list[str]] = {}
         for name, spec in self.nodes.items():
-            if not isinstance(spec, SwitchNode):
+            if not isinstance(spec, _PortNode):
                 for iface, ip in spec.ifaces.items():
                     owners.setdefault(ip.ip, []).append(f"{name}.{iface}")
         return [f"IP {ip} is used by {', '.join(ends)}" for ip, ends in owners.items() if len(ends) > 1]

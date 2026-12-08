@@ -6,12 +6,12 @@ from dataclasses import dataclass, field
 from pydantic import ValidationError
 
 from netsim.core import Simulator
-from netsim.devices import Firewall, Host, Node, Router, Switch
+from netsim.devices import Firewall, Host, Hub, Node, Router, Switch
 from netsim.firewall import BUILTIN_ENGINES, EngineConfig, EngineFactory, RuleEngine
 from netsim.net import FrameContext, Link
 from netsim.services import create_service
 from netsim.topology.loader import ScenarioError
-from netsim.topology.schema import FirewallNode, HostNode, RouterNode, Scenario, SwitchNode
+from netsim.topology.schema import FirewallNode, HostNode, HubNode, NodeSpec, RouterNode, Scenario, SwitchNode
 
 
 @dataclass(slots=True)
@@ -75,11 +75,13 @@ def build_network(
 def _build_node(
     ctx: FrameContext,
     name: str,
-    spec: HostNode | SwitchNode | RouterNode | FirewallNode,
+    spec: NodeSpec,
     engines: Mapping[str, EngineFactory],
 ) -> Node:
     if isinstance(spec, SwitchNode):
         return Switch(ctx, name, ports=spec.ports)
+    if isinstance(spec, HubNode):
+        return Hub(ctx, name, ports=spec.ports)
     if isinstance(spec, HostNode):
         return _build_host(ctx, name, spec)
     return _build_router(ctx, name, spec, engines)

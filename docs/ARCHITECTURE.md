@@ -20,7 +20,7 @@
 
 | Layer | Phase 1 (MVP) | Später |
 |---|---|---|
-| L2 | Ethernet II, MAC-Learning-Switch, ARP | Hub als Repeater ohne Kollisionsmodell (2b), VLAN (802.1Q), MAC-Flooding/ARP-Spoofing als Angriffe |
+| L2 | Ethernet II, MAC-Learning-Switch, ARP; ab 2b Hub als Repeater ohne Kollisionsmodell (#58) | VLAN (802.1Q), MAC-Flooding/ARP-Spoofing als Angriffe |
 | L3 | IPv4, statisches Routing (Longest Prefix Match), TTL, ICMP Echo/Unreachable/Time-Exceeded | NAT, IPv6, OSPF-light |
 | L4 | UDP | TCP-Zustandsmaschine mit SYN-Backlog (Phase 2a) |
 | L7 | Abstrakte Services: `udp_echo` | DHCP, DNS (Kandidaten 2c); HTTP-artiger Request/Response-Service mit eigenem Parser (Fuzz-Ziel) |
@@ -75,7 +75,7 @@ flowchart LR
 | `core` | `Simulator` (heapq-Event-Queue, Tie-Break über Sequenzzähler), `EventBus`, `TraceEvent`-Typen, abgeleitete Seeds |
 | `packets` | Header-Dataclasses (`Ethernet`, `ARP`, `IPv4`, `ICMP`, `UDP`, später `TCP`) mit `pack() -> bytes` / `unpack(bytes)`, Checksummen. Ungültige Eingaben erzeugen **ausschließlich** `ParseError(layer, offset, reason)`. |
 | `net` | `Interface` (MAC, IP/Prefix, Egress-Queue), `Link` (Full-Duplex, bw, Latenz) |
-| `devices` | `Node`-Basis (CPU-Queue, Interfaces), `Host`, `Switch`, `Router`, `Firewall`; ab 2b `Hub`; `IDS` (Phase 2a: nur visuell, `NullSensor`) |
+| `devices` | `Node`-Basis (CPU-Queue, Interfaces), `Host`, `Switch`, `Hub` (ab 2b), `Router`, `Firewall`; `IDS` (Phase 2a: nur visuell, `NullSensor`) |
 | `stack` | ARP-Cache + Pending-Queue, IPv4-Forwarding/Delivery, ICMP, UDP-Sockets, später TCP |
 | `services` | `Service`-Basis (Port → Handler), `udp_echo` |
 | `firewall` | `Rule`-Modell, `RuleEngine`-Protokoll, `StatelessAcl` (First-Match, Implicit Deny), Hit-Counter |
@@ -163,7 +163,7 @@ Switches haben keine CPU-Queue: Switching gilt als Hardware-Pfad und ist nur dur
 - **Tabellen-Events:** Geräte melden Änderungen dynamischer Tabellen als `arp_update` (ARP-Cache: Eintrag neu, aktualisiert, abgelaufen) und `mac_update` (MAC-Tabelle: gelernt, Port gewechselt, gealtert). `replay` baut daraus den Zustand zu jedem Event-Index nach. Die genauen Felder legt das Issue fest.
 - **Statische Konfiguration** (Routing-Tabelle inkl. direkt verbundener Netze) kommt nicht in den Trace; das Backend liest sie aus dem gebauten Netz.
 - **Trace-Format Version 2:** Die neuen Events ändern den Trace und damit den festgeschriebenen Hash (§5). Hash und Format-Version werden im selben PR aktualisiert und begründet.
-- **Hub:** Repeater ohne MAC-Learning und ohne CPU-Queue; jeder Frame geht an alle anderen Ports mit Link. Kein Kollisionsmodell (CSMA/CD) in 2b.
+- **Hub (umgesetzt, #58):** Repeater auf Schicht 1 ohne MAC-Learning und ohne CPU-Queue; jeder Frame geht im Moment des Empfangs an alle anderen Ports mit Link. Der Hub parst nicht: Auch ungültige Bytes werden weitergegeben, er erzeugt weder `parse_error` noch `drop` und keine eigenen Events, nur `frame_rx`/`frame_tx` seiner Ports. Kein Kollisionsmodell (CSMA/CD) und kein Schleifenschutz: Eine Schleife aus Hubs flutet bis zum Ende des Szenarios, wie Broadcasts in einer Switch-Schleife.
 
 ## 5. Topologie-/Szenario-Format (Beispiel MVP)
 
@@ -218,16 +218,16 @@ attacks:
 
 **Festlegungen zum Format (#16):** Die Datei liegt als `scenarios/mvp_dos.yaml` im Repo.
 - **Einheiten sind Pflicht** für Zeiten (`s`, `ms`, `us`, `ns`) und Bandbreiten (`bps`, `kbps`, `Mbps`, `Gbps`, Faktor 1000). Geparst wird mit `Decimal` zu `int` ns/bps; Werte, die keine ganzen ns/bps ergeben, sind ein Fehler. Zahlen ohne Einheit (`20`) werden abgelehnt.
-- `nodes.<name>.type` wählt das Modell (`host`, `pc`, `server`, `switch`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl`, `default_action`, `engine` und `engine_params` (§6).
-- Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts aller drei Typen) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
+- `nodes.<name>.type` wählt das Modell (`host`, `pc`, `server`, `switch`, `hub`, `router`, `firewall`); unbekannte Felder sind überall ein Fehler (`extra="forbid"`). Fehlt `cpu_pps`, gilt der Default des Gerätetyps. Router/Firewall: `routes: [{prefix, via}]`, Firewall zusätzlich `acl`, `default_action`, `engine` und `engine_params` (§6).
+- Prüfungen über mehrere Felder (Link-Endpunkte inkl. Switch- und Hub-Ports `p1…pN`, ein Link pro Interface, eindeutige IPs, Gateway/Next Hop im angeschlossenen Netz, Verweise von `traffic`/`attacks` auf Hosts aller drei Typen) laufen nur im Backend und melden alle Probleme gesammelt mit Pfad. Das JSON-Schema (`netsim schema`) beschreibt nur Struktur und Typen.
 - `traffic`: optional `start` (Default 0s), `stop` (inklusiv, Default Szenario-Ende), `count`, `payload_size` (Default 32, die ersten 4 Byte tragen die Sequenznummer) und `timeout` (Default 1s). `count: 1` sendet genau ein Paket bei `start`.
 - `attacks` werden bisher nur validiert; die `params` eines Angriffs prüft der Plugin-Loader gegen das `params_model` des Plugins.
 - Layout (#56): Jeder Knoten hat das optionale Feld `pos: {x, y}` für den Editor. `x` und `y` sind Pflicht, wenn `pos` gesetzt ist, und strikt ganzzahlig (`"5"`, `5.0`, `true` sind Fehler); negative Werte sind erlaubt, eine Obergrenze gibt es nicht. Die Engine ignoriert `pos`: Ein Szenario mit und ohne `pos` liefert denselben Trace-Hash.
 - Knotentypen (#57): `pc` und `server` haben dieselben Felder wie `host` (ein Modell `HostNode`) und werden als `Host` gebaut; `host` bleibt gültig. Der Typ bleibt im Modell erhalten, damit der Editor ihn beim Speichern zurückschreibt. Die Engine unterscheidet die drei nicht: gleiche Topologie ⇒ gleicher Trace-Hash.
+- Hub (#58): `type: hub` mit `ports: N` (Default 4, 1…1024) wie beim Switch, Ports `p1…pN`, keine IP-Felder. Gebaut wird ein `Hub` (§4.3).
 - `topology.build_network(scenario)` erzeugt `Simulator(seed)`, Geräte, Links, Routen, ACL-Engine und Services. Fehler, die erst die Geräte erkennen (z. B. eine statische Route gleich einem angeschlossenen Netz), kommen als `ScenarioError`.
 
 **Geplant für Phase 2b (ADR 0003):**
-- Knotentyp `hub` mit `ports: N` wie beim Switch.
 - Nutzeraktionen mit Sim-Zeitpunkt (z. B. Ping von einem Host an eine IP); das Format legt das Engine-Issue zu #40 fest.
 
 ## 6. Firewall

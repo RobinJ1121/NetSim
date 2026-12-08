@@ -87,7 +87,7 @@ def test_exported_json_schema_has_pos_on_every_node_type() -> None:
     defs = schema["$defs"]
     (node_union,) = schema["properties"]["nodes"]["patternProperties"].values()
     refs = node_union["discriminator"]["mapping"]
-    assert {"host", "pc", "server", "switch", "router", "firewall"} <= refs.keys()
+    assert {"host", "pc", "server", "switch", "hub", "router", "firewall"} <= refs.keys()
     for ref in refs.values():
         node = defs[ref.removeprefix("#/$defs/")]
         assert node["properties"]["pos"]["anyOf"][0] == {"$ref": "#/$defs/Pos"}, node["title"]
