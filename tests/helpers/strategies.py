@@ -1,6 +1,7 @@
-"""Hypothesis strategies for packet headers, reused by later protocol tests."""
+"""Hypothesis strategies for packet headers and small scenarios, reused across tests."""
 
 from ipaddress import IPv4Address, IPv4Network
+from typing import Any
 
 from hypothesis import strategies as st
 
@@ -68,3 +69,50 @@ def frames(draw: st.DrawFn) -> bytes:
         payload = draw(st.binary(max_size=64))
     ip = IPv4(src, dst, proto, payload, ttl=draw(st.integers(min_value=0, max_value=255)))
     return Ethernet(dst_mac, src_mac, EtherType.IPV4, ip.pack()).pack()
+
+
+_LINK = {"bandwidth": "100Mbps", "latency": "1ms"}
+
+
+@st.composite
+def lan_scenarios(draw: st.DrawFn) -> dict[str, Any]:
+    """Scenario data: 2-4 PCs on a switch or hub, optionally a router to a server behind a second
+    switch, and 1-8 pings spread over 400 s.
+
+    The spread exceeds the ARP TTL (60 s), so ARP entries also get ``updated`` and ``expired``,
+    not only ``new``. ARP refreshes switch entries before the default MAC aging (300 s) runs out;
+    reaching ``aged`` needs a shorter aging on the built switches. Ping targets include an unused
+    address, which ends in ARP retries and ``arp_timeout``.
+    """
+    pcs = draw(st.integers(min_value=2, max_value=4))
+    routed = draw(st.booleans())
+    nodes: dict[str, Any] = {
+        f"h{i}": {"type": "pc", "ifaces": {"eth0": f"10.0.1.{10 + i}/24"}, "gateway": "10.0.1.1"}
+        for i in range(1, pcs + 1)
+    }
+    nodes["sw1"] = {"type": draw(st.sampled_from(["switch", "hub"])), "ports": pcs + 1}
+    links = [{"a": f"h{i}.eth0", "b": f"sw1.p{i}", **_LINK} for i in range(1, pcs + 1)]
+    targets = [f"10.0.1.{10 + i}" for i in range(1, pcs + 1)] + ["10.0.1.99"]
+    if routed:
+        nodes["r1"] = {"type": "router", "ifaces": {"eth0": "10.0.1.1/24", "eth1": "10.0.2.1/24"}}
+        nodes["sw2"] = {"type": "switch", "ports": 2}
+        nodes["s1"] = {"type": "server", "ifaces": {"eth0": "10.0.2.10/24"}, "gateway": "10.0.2.1"}
+        links += [
+            {"a": f"sw1.p{pcs + 1}", "b": "r1.eth0", **_LINK},
+            {"a": "r1.eth1", "b": "sw2.p1", **_LINK},
+            {"a": "sw2.p2", "b": "s1.eth0", **_LINK},
+        ]
+        targets += ["10.0.1.1", "10.0.2.10"]
+    senders = sorted(name for name, spec in nodes.items() if spec["type"] in ("pc", "server"))
+    pings = draw(
+        st.lists(
+            st.tuples(st.sampled_from(senders), st.sampled_from(targets), st.integers(0, 400)),
+            min_size=1,
+            max_size=8,
+        )
+    )
+    actions = [
+        {"id": f"ping{i}", "type": "ping", "from": src, "to": dst, "at": f"{at}s"}
+        for i, (src, dst, at) in enumerate(pings)
+    ]
+    return {"name": "lan", "seed": 1, "duration": "420s", "nodes": nodes, "links": links, "actions": actions}
